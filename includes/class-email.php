@@ -1,0 +1,247 @@
+<?php
+namespace LocalForm;
+
+class Email {
+
+	public static function init(): void {
+		add_action( 'localform_submission_created', [ self::class, 'send_notifications' ], 10, 3 );
+	}
+
+	/**
+	 * Send the admin notification and registrant confirmation for an
+	 * accepted submission, according to the form's notification settings.
+	 *
+	 * @param int|null $submission_id Saved submission ID, or null in webhook-only mode.
+	 * @param object   $form          The form record.
+	 * @param array    $data          Validated submission data keyed by field name.
+	 */
+	public static function send_notifications( ?int $submission_id, object $form, array $data ): void {
+		$settings = (array) ( $form->notifications ?? [] );
+
+		if ( ! empty( $settings['admin_enabled'] ) ) {
+			self::send_admin_notification( $submission_id, $form, $data, $settings );
+		}
+
+		if ( ! empty( $settings['confirmation_enabled'] ) ) {
+			self::send_confirmation( $form, $data, $settings );
+		}
+	}
+
+	private static function send_admin_notification( ?int $submission_id, object $form, array $data, array $settings ): void {
+		$to = ! empty( $settings['admin_email'] ) && is_email( $settings['admin_email'] )
+			? $settings['admin_email']
+			: get_option( 'admin_email' );
+
+		/**
+		 * Filters the recipient(s) of the new-submission admin notification.
+		 *
+		 * @since 0.6.0
+		 *
+		 * @param string|string[] $to   Recipient email address(es).
+		 * @param object          $form The form record.
+		 * @param array           $data Validated submission data.
+		 */
+		$to = apply_filters( 'localform_admin_notification_recipients', $to, $form, $data );
+		if ( empty( $to ) ) {
+			return;
+		}
+
+		$subject = sprintf(
+			/* translators: 1: site name, 2: form title */
+			__( '[%1$s] New registration: %2$s', 'localform' ),
+			wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES ),
+			$form->title
+		);
+
+		$body = __( 'A new registration has been received.', 'localform' ) . "\n\n"
+			. sprintf( /* translators: %s: form title */ __( 'Form: %s', 'localform' ), $form->title ) . "\n";
+
+		if ( $submission_id ) {
+			$body .= sprintf( /* translators: %s: submission ID */ __( 'Submission ID: %s', 'localform' ), $submission_id ) . "\n";
+		}
+		if ( ! empty( $form->event_date ) ) {
+			$body .= sprintf( /* translators: %s: event date */ __( 'Event date: %s', 'localform' ), mysql2date( get_option( 'date_format' ), $form->event_date ) ) . "\n";
+		}
+		if ( ! empty( $form->event_time ) ) {
+			$body .= sprintf( /* translators: %s: event time */ __( 'Event time: %s', 'localform' ), Form::format_time( (string) $form->event_time ) ) . "\n";
+		}
+		if ( ! empty( $form->event_location ) ) {
+			$body .= sprintf( /* translators: %s: event location */ __( 'Location: %s', 'localform' ), $form->event_location ) . "\n";
+		}
+		if ( ! empty( $form->event_organizer ) ) {
+			$body .= sprintf( /* translators: %s: event organizer */ __( 'Organizer: %s', 'localform' ), $form->event_organizer ) . "\n";
+		}
+
+		$body .= "\n" . self::format_submission( $form, $data );
+
+		if ( $submission_id ) {
+			$body .= "\n" . sprintf(
+				/* translators: %s: admin URL of the submissions screen */
+				__( 'View submissions: %s', 'localform' ),
+				admin_url( 'admin.php?page=localform-submissions&form_id=' . (int) $form->id )
+			) . "\n";
+		}
+
+		wp_mail( $to, $subject, $body, self::get_mail_headers() );
+	}
+
+	private static function send_confirmation( object $form, array $data, array $settings ): void {
+		$to = self::confirmation_recipient( $form, $data, $settings );
+		if ( ! $to ) {
+			return;
+		}
+
+		$subject = $settings['confirmation_subject'] ?? '';
+		if ( '' === trim( $subject ) ) {
+			$subject = sprintf(
+				/* translators: %s: form title */
+				__( 'Your registration for %s', 'localform' ),
+				$form->title
+			);
+		}
+
+		$message = $settings['confirmation_message'] ?? '';
+		if ( '' === trim( $message ) ) {
+			$message = __( 'Thank you for your registration. Here is a copy of what you submitted:', 'localform' );
+		}
+
+		$subject = self::replace_tokens( $subject, $form, $data );
+		$message = self::replace_tokens( $message, $form, $data );
+
+		$body = $message . "\n\n" . self::format_submission( $form, $data );
+
+		if ( ! empty( $form->event_date ) ) {
+				$body .= "\n" . sprintf(
+					/* translators: %s: event date */
+					__( 'Event date: %s', 'localform' ),
+					mysql2date( get_option( 'date_format' ), $form->event_date )
+				) . "\n";
+			}
+			if ( ! empty( $form->event_time ) ) {
+				$body .= sprintf( /* translators: %s: event time */ __( 'Event time: %s', 'localform' ), Form::format_time( (string) $form->event_time ) ) . "\n";
+			}
+			if ( ! empty( $form->event_location ) ) {
+				$body .= sprintf( /* translators: %s: event location */ __( 'Location: %s', 'localform' ), $form->event_location ) . "\n";
+			}
+			if ( ! empty( $form->event_organizer ) ) {
+				$body .= sprintf( /* translators: %s: event organizer */ __( 'Organizer: %s', 'localform' ), $form->event_organizer ) . "\n";
+			}
+
+		/**
+		 * Filters the registrant confirmation email before it is sent.
+		 *
+		 * Return an empty array (or unset 'to') to suppress the email.
+		 *
+		 * @since 0.6.0
+		 *
+		 * @param array  $mail ['to' => string, 'subject' => string, 'body' => string].
+		 * @param object $form The form record.
+		 * @param array  $data Validated submission data.
+		 */
+		$mail = (array) apply_filters(
+			'localform_confirmation_email',
+			[
+				'to'      => $to,
+				'subject' => $subject,
+				'body'    => $body,
+			],
+			$form,
+			$data
+		);
+
+		if ( empty( $mail['to'] ) ) {
+			return;
+		}
+
+		wp_mail( $mail['to'], (string) ( $mail['subject'] ?? $subject ), (string) ( $mail['body'] ?? $body ), self::get_mail_headers() );
+	}
+
+	/**
+	 * Build the common mail headers (From, Reply-To) from global settings.
+	 */
+	private static function get_mail_headers(): array {
+		$from_name  = Settings::get_email_from_name();
+		$from_email = Settings::get_email_from_address();
+		$reply_to   = Settings::get_email_reply_to();
+
+		if ( '' === $from_name ) {
+			$from_name = wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES );
+		}
+		if ( '' === $from_email || ! is_email( $from_email ) ) {
+			$from_email = (string) get_option( 'admin_email' );
+		}
+
+		$headers = [
+			sprintf( 'From: %s <%s>', $from_name, $from_email ),
+		];
+
+		if ( '' !== $reply_to && is_email( $reply_to ) ) {
+			$headers[] = 'Reply-To: ' . $reply_to;
+		}
+
+		return $headers;
+	}
+
+	/**
+	 * Resolve the registrant's email address: the configured field name if
+	 * set, otherwise the first email-type field with a valid value.
+	 */
+	private static function confirmation_recipient( object $form, array $data, array $settings ): ?string {
+		$field_name = $settings['confirmation_field'] ?? '';
+
+		if ( $field_name ) {
+			$value = $data[ $field_name ] ?? '';
+			return is_string( $value ) && is_email( $value ) ? $value : null;
+		}
+
+		foreach ( $form->fields as $field ) {
+			if ( 'email' === ( $field['type'] ?? '' ) ) {
+				$value = $data[ $field['name'] ] ?? '';
+				if ( is_string( $value ) && is_email( $value ) ) {
+					return $value;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Replace {form_title}, {event_date} and {field_name} tokens (one per
+	 * submitted field, keyed by its database field name) in an email template.
+	 */
+	private static function replace_tokens( string $text, object $form, array $data ): string {
+		$tokens = [
+			'{form_title}' => $form->title,
+			'{event_date}' => ! empty( $form->event_date ) ? mysql2date( get_option( 'date_format' ), $form->event_date ) : '',
+		];
+
+		foreach ( $data as $name => $value ) {
+			$tokens[ '{' . $name . '}' ] = is_array( $value ) ? implode( ', ', $value ) : (string) $value;
+		}
+
+		return strtr( $text, $tokens );
+	}
+
+	/**
+	 * Plain-text "Label: value" summary of a submission, in form field order.
+	 */
+	private static function format_submission( object $form, array $data ): string {
+		$lines = [];
+
+		foreach ( $form->fields as $field ) {
+			if ( in_array( $field['type'], Form::static_field_types(), true ) ) {
+				continue;
+			}
+
+			$value = $data[ $field['name'] ] ?? '';
+			if ( is_array( $value ) ) {
+				$value = implode( ', ', $value );
+			}
+
+			$lines[] = ( $field['label'] ?: $field['name'] ) . ': ' . $value;
+		}
+
+		return implode( "\n", $lines ) . "\n";
+	}
+}

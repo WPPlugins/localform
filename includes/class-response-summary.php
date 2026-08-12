@@ -1,0 +1,229 @@
+<?php
+namespace LocalForm;
+
+/**
+ * Aggregates a form's submissions into per-question summaries for the
+ * Responses screen (option counts for choice fields, min/avg/max for
+ * numbers, per-day counts for dates, latest answers for free text).
+ */
+class Response_Summary {
+
+	private const CACHE_PREFIX = 'localform_summary_';
+
+	/**
+	 * Upper bound on submissions read per summary, mirroring the XLSX export cap.
+	 */
+	private const MAX_SUBMISSIONS = 10000;
+
+	private const TEXT_SAMPLE_SIZE = 5;
+
+	public static function invalidate( int $form_id ): void {
+		delete_transient( self::CACHE_PREFIX . $form_id );
+	}
+
+	/**
+	 * Builds (or returns the cached) summary for a form.
+	 *
+	 * @param object $form The form record from Form::get().
+	 * @return array{total:int,fields:array<int,array<string,mixed>>}
+	 */
+	public static function summarize( object $form ): array {
+		$form_id = (int) $form->id;
+		$cached  = get_transient( self::CACHE_PREFIX . $form_id );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		// Newest first, so the first free-text answers seen are the latest.
+		$submissions = Submission::get_by_form(
+			$form_id,
+			[
+				'limit'   => self::MAX_SUBMISSIONS,
+				'orderby' => 'id',
+				'order'   => 'DESC',
+			]
+		);
+
+		$data_fields = array_filter(
+			(array) $form->fields,
+			fn( $field ) => ! in_array( $field['type'], Form::static_field_types(), true )
+		);
+
+		$summary = [
+			'total'  => count( $submissions ),
+			'fields' => [],
+		];
+
+		foreach ( $data_fields as $field ) {
+			$summary['fields'][] = self::summarize_field( $field, $submissions );
+		}
+
+		set_transient( self::CACHE_PREFIX . $form_id, $summary, HOUR_IN_SECONDS );
+
+		return $summary;
+	}
+
+	/**
+	 * @param array  $field       Field definition.
+	 * @param array  $submissions Decoded submission records, newest first.
+	 * @return array<string,mixed>
+	 */
+	private static function summarize_field( array $field, array $submissions ): array {
+		$name   = (string) ( $field['name'] ?? '' );
+		$values = [];
+
+		foreach ( $submissions as $submission ) {
+			$value = $submission->data[ $name ] ?? '';
+			if ( '' === $value || [] === $value ) {
+				continue;
+			}
+			$values[] = $value;
+		}
+
+		$base = [
+			'label'    => (string) ( $field['label'] ?? $name ),
+			'type'     => (string) ( $field['type'] ?? 'text' ),
+			'answered' => count( $values ),
+		];
+
+		switch ( $field['type'] ?? 'text' ) {
+			case 'dropdown':
+			case 'radio':
+			case 'checkbox':
+				return $base + [ 'kind' => 'choice', 'counts' => self::count_choices( $values, (array) ( $field['options'] ?? [] ) ) ];
+
+			case 'number':
+				return $base + [ 'kind' => 'number' ] + self::number_stats( $values );
+
+			case 'rating':
+				$rating_min = (int) ( $field['rating_min'] ?? 1 );
+				$rating_max = (int) ( $field['rating_max'] ?? 5 );
+				return $base + [ 'kind' => 'rating' ] + self::rating_stats( $values, $rating_min, $rating_max );
+
+			case 'date':
+				return $base + [ 'kind' => 'date', 'counts' => self::count_dates( $values ) ];
+
+			default:
+				return $base + [ 'kind' => 'text', 'samples' => self::text_samples( $values ) ];
+		}
+	}
+
+	/**
+	 * Counts how often each option was chosen. The form's configured options
+	 * come first (in form order, including zero counts); answers that no
+	 * longer match an option (edited forms) are appended by frequency.
+	 *
+	 * @param array $values  Submitted values (strings, or arrays for checkbox).
+	 * @param array $options Configured options in form order.
+	 * @return array<string,int>
+	 */
+	private static function count_choices( array $values, array $options ): array {
+		$counts = array_fill_keys( array_map( 'strval', $options ), 0 );
+		$extra  = [];
+
+		foreach ( $values as $value ) {
+			foreach ( (array) $value as $choice ) {
+				$choice = (string) $choice;
+				if ( array_key_exists( $choice, $counts ) ) {
+					++$counts[ $choice ];
+				} else {
+					$extra[ $choice ] = ( $extra[ $choice ] ?? 0 ) + 1;
+				}
+			}
+		}
+
+		arsort( $extra );
+
+		return $counts + $extra;
+	}
+
+	/**
+	 * @param array $values Submitted values.
+	 * @return array{min:float,max:float,avg:float}|array{}
+	 */
+	private static function number_stats( array $values ): array {
+		$numbers = [];
+		foreach ( $values as $value ) {
+			if ( is_numeric( $value ) ) {
+				$numbers[] = (float) $value;
+			}
+		}
+
+		if ( empty( $numbers ) ) {
+			return [];
+		}
+
+		return [
+			'min' => min( $numbers ),
+			'max' => max( $numbers ),
+			'avg' => array_sum( $numbers ) / count( $numbers ),
+		];
+	}
+
+	/**
+	 * @param array $values     Submitted values.
+	 * @param int   $rating_min Lowest selectable rating.
+	 * @param int   $rating_max Highest selectable rating.
+	 * @return array{avg:float,counts:array<int,int>}|array{}
+	 */
+	private static function rating_stats( array $values, int $rating_min, int $rating_max ): array {
+		$numbers = [];
+		foreach ( $values as $value ) {
+			if ( is_numeric( $value ) ) {
+				$numbers[] = (float) $value;
+			}
+		}
+
+		if ( empty( $numbers ) ) {
+			return [];
+		}
+
+		$counts = array_fill_keys( range( $rating_min, $rating_max ), 0 );
+		foreach ( $numbers as $number ) {
+			$rounded = (int) round( $number );
+			if ( array_key_exists( $rounded, $counts ) ) {
+				++$counts[ $rounded ];
+			}
+		}
+
+		return [
+			'avg'    => array_sum( $numbers ) / count( $numbers ),
+			'counts' => $counts,
+		];
+	}
+
+	/**
+	 * @param array $values Submitted values.
+	 * @return array<string,int> Counts keyed by Y-m-d date, ascending.
+	 */
+	private static function count_dates( array $values ): array {
+		$counts = [];
+		foreach ( $values as $value ) {
+			$day = substr( (string) $value, 0, 10 );
+			if ( '' === $day ) {
+				continue;
+			}
+			$counts[ $day ] = ( $counts[ $day ] ?? 0 ) + 1;
+		}
+
+		ksort( $counts );
+
+		return $counts;
+	}
+
+	/**
+	 * @param array $values Submitted values, newest first.
+	 * @return string[] The latest answers.
+	 */
+	private static function text_samples( array $values ): array {
+		$samples = [];
+		foreach ( $values as $value ) {
+			$samples[] = is_array( $value ) ? implode( ', ', $value ) : (string) $value;
+			if ( count( $samples ) >= self::TEXT_SAMPLE_SIZE ) {
+				break;
+			}
+		}
+
+		return $samples;
+	}
+}

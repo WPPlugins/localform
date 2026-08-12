@@ -1,0 +1,2295 @@
+:root {
+  --lf-purple: #6264a7;
+  --lf-purple-dark: #4f5092;
+  --lf-purple-light: #ede9f5;
+  --lf-primary: var(--lf-purple);
+  --lf-bg: #f3f2f1;
+  --lf-surface: #ffffff;
+  --lf-sidebar: #faf9f8;
+  --lf-border: #e1dfdd;
+  --lf-text: #242424;
+  --lf-text-secondary: #605e5c;
+  --lf-muted: #a19f9d;
+  --lf-radius: 8px;
+  --lf-radius-card: 10px;
+  --lf-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  --lf-shadow-card: 0 2px 8px rgba(0, 0, 0, 0.08);
+  /* Field cards carry their own pair: a flat resting shadow, and a taller
+     purple-tinted lift once the card is the one being edited. */
+  --lf-shadow-field: 0 1px 4px rgba(0, 0, 0, 0.1);
+  --lf-shadow-field-active: 0 2px 14px rgba(98, 100, 167, 0.2);
+}
+
+/* Page wrapper */
+.localform-edit-page {
+  background: var(--lf-bg);
+  margin-left: -20px;
+  padding: 0;
+  min-height: calc(100vh - 32px);
+  box-sizing: border-box;
+}
+
+.localform-edit-page .notice {
+  margin: 16px 20px;
+}
+
+/* Top bar: logo, title, Questions/Responses/Settings tabs, preview + save */
+.localform-top-bar {
+  background: var(--lf-surface);
+  border-bottom: 1px solid var(--lf-border);
+  height: 64px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: var(--lf-shadow);
+  position: sticky;
+  top: 32px;
+  z-index: 100;
+  padding: 0 20px;
+}
+
+.localform-top-bar-left,
+.localform-top-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.localform-logo {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.localform-title-mirror {
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lf-text);
+  padding: 6px 8px;
+  border-radius: 4px;
+  min-width: 200px;
+}
+
+.localform-title-mirror:hover,
+.localform-title-mirror:focus {
+  background: var(--lf-bg);
+  outline: none;
+}
+
+/* Tabs: Google/Microsoft Forms-style underline nav, centered in the bar */
+.localform-builder-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 100%;
+}
+
+.localform-builder-tab {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 16px;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.localform-builder-tab:hover {
+  color: var(--lf-text);
+}
+
+.localform-builder-tab.is-active {
+  color: var(--lf-purple);
+  border-bottom-color: var(--lf-purple);
+}
+
+.localform-builder-tab.is-disabled {
+  color: var(--lf-muted);
+  cursor: not-allowed;
+}
+
+.localform-builder-tab.is-disabled:hover {
+  color: var(--lf-muted);
+}
+
+.localform-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.localform-icon-btn:hover {
+  background: var(--lf-bg);
+}
+
+.localform-save-btn {
+  background: var(--lf-purple) !important;
+  border-color: var(--lf-purple) !important;
+  border-radius: 20px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  padding: 4px 20px !important;
+  margin-left: 4px !important;
+}
+
+.localform-save-btn:hover {
+  background: var(--lf-purple-dark) !important;
+  border-color: var(--lf-purple-dark) !important;
+}
+
+/* Share panel */
+.localform-share-wrap {
+  position: relative;
+}
+
+.localform-share-btn.is-active {
+  background: var(--lf-purple-light);
+}
+
+.localform-share-btn.is-active svg circle,
+.localform-share-btn.is-active svg line {
+  stroke: var(--lf-purple);
+}
+
+.localform-share-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 264px;
+  background: #fff;
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 16px;
+  z-index: 200;
+}
+
+.localform-share-panel[hidden] {
+  display: none;
+}
+
+.localform-share-panel-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lf-text);
+}
+
+.localform-share-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.localform-share-field {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  padding: 4px 8px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: var(--lf-bg-subtle, #f8f8f8);
+  color: var(--lf-muted);
+}
+
+/* The copy buttons sit next to a text field, so they must not stretch to the
+   row's height the way WordPress's .button does by default. */
+.localform-share-row .button-small {
+  flex: 0 0 auto;
+}
+
+.localform-share-qr {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  border: 1px solid var(--lf-border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+/* The SVG has no intrinsic size - it scales to whatever box it is given. */
+.localform-share-qr svg {
+  width: 150px;
+  height: 150px;
+  display: block;
+}
+
+.localform-share-qr-download {
+  margin-top: 8px !important;
+  width: 100%;
+}
+
+.localform-share-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--lf-muted);
+}
+
+/* Design panel */
+.localform-design-wrap {
+  position: relative;
+}
+
+.localform-design-btn.is-active {
+  background: var(--lf-purple-light);
+  color: var(--lf-purple);
+}
+
+.localform-design-btn.is-active svg path,
+.localform-design-btn.is-active svg circle {
+  stroke: var(--lf-purple);
+  fill: var(--lf-purple);
+}
+
+.localform-design-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 228px;
+  background: #fff;
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 16px;
+  z-index: 200;
+}
+
+.localform-design-panel[hidden] {
+  display: none;
+}
+
+.localform-design-panel-heading {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lf-text);
+}
+
+.localform-design-logo-toggle {
+  display: flex;
+  margin-bottom: 2px;
+  font-size: 13px;
+}
+
+.localform-design-section-label,
+.localform-share-section-label {
+  margin: 14px 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--lf-muted);
+}
+
+.localform-design-colors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.localform-design-color-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+  font-weight: 600;
+}
+
+.localform-design-color-row input[type="color"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--lf-border);
+  border-radius: 8px;
+  padding: 3px;
+  cursor: pointer;
+  background: none;
+}
+
+.localform-design-color-row input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+  border-radius: 4px;
+}
+
+.localform-design-color-row input[type="color"]::-webkit-color-swatch {
+  border: none;
+  border-radius: 4px;
+}
+
+.localform-design-color-row input[type="color"]:hover {
+  border-color: var(--lf-purple);
+}
+
+/* Background image picker */
+.localform-design-bg-wrap {
+  margin-top: 2px;
+}
+
+.localform-design-bg-preview {
+  width: 100%;
+  height: 72px;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 8px;
+  border: 1px solid var(--lf-border);
+}
+
+.localform-design-bg-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.localform-design-bg-btns {
+  display: flex;
+  gap: 6px;
+}
+
+/* Typography controls */
+.localform-design-typography {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.localform-design-type-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+}
+
+.localform-design-type-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--lf-text);
+  background: #fff;
+  cursor: pointer;
+}
+
+.localform-design-type-row select:focus {
+  outline: none;
+  border-color: var(--lf-purple);
+}
+
+/* Admin canvas: font size modifiers */
+.localform-font-sm .localform-title-card input {
+  font-size: 17px;
+}
+.localform-font-sm .localform-description-input {
+  font-size: 12px;
+}
+.localform-font-sm .localform-field-question input {
+  font-size: 14px;
+}
+
+.localform-font-lg .localform-title-card input {
+  font-size: 27px;
+}
+.localform-font-lg .localform-description-input {
+  font-size: 16px;
+}
+.localform-font-lg .localform-field-question input {
+  font-size: 21px;
+}
+
+/* Layout: tab panels stacked full-width (no persistent side rails) */
+.localform-builder-body {
+  min-height: calc(100vh - 96px);
+}
+
+.localform-builder-tabpanel[hidden] {
+  display: none;
+}
+
+/* Canvas logo: mirrors the frontend .localform-logo */
+.localform-canvas-logo {
+  display: flex;
+  justify-content: center;
+  padding: 0 0 20px;
+}
+
+.localform-canvas-logo img {
+  max-height: 60px;
+  width: auto;
+}
+
+/* Canvas footer: mirrors the frontend .localform-footer */
+.localform-canvas-footer {
+  max-width: 760px;
+  margin: 16px auto 0;
+  padding: 12px 0 4px;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--lf-text);
+  opacity: 0.55;
+}
+
+.localform-canvas-footer a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* Questions tab: centered column on a soft gradient, Forms-style */
+.localform-builder-canvas {
+  min-height: calc(100vh - 96px);
+  background: var(--lf-bg);
+  padding: 36px 32px 160px;
+  font-family: var(--lf-font, inherit);
+}
+
+.localform-builder-canvas-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  position: relative;
+}
+
+.localform-title-card,
+.localform-field-card {
+  background: var(--lf-surface);
+  border-radius: var(--lf-radius);
+  margin-bottom: 16px;
+  position: relative;
+  overflow: hidden;
+}
+
+.localform-title-card {
+  padding: 22px 24px;
+  box-shadow: var(--lf-shadow-card);
+}
+
+.localform-title-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background: var(--lf-primary);
+}
+
+.localform-title-card input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  padding: 6px 0;
+  resize: none;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--lf-text);
+  margin-top: 6px;
+}
+
+.localform-title-card input:focus {
+  outline: none;
+}
+
+.localform-description-input {
+  display: block;
+  width: 100%;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-family: inherit;
+  resize: none;
+  font-size: 14px;
+  color: var(--lf-text-secondary);
+  padding: 6px 0;
+  margin-top: 4px;
+}
+
+.localform-description-input:focus {
+  outline: none;
+  border-bottom-color: var(--lf-purple);
+}
+
+.localform-builder-canvas .localform-description-input:focus {
+  border-bottom-color: var(--lf-primary);
+}
+
+/* Field card: quiet by default, Forms-style left accent bar + toolbar when
+   the card is active (clicked into) or focus lands inside it. */
+.localform-field-card {
+  border-radius: var(--lf-radius-card);
+  border-left: 4px solid transparent;
+  box-shadow: var(--lf-shadow-field);
+  /* Let the field-settings and type dropdowns overflow the card. */
+  overflow: visible;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.localform-field-card.is-active,
+.localform-field-card:focus-within {
+  border-left-color: var(--lf-purple);
+  box-shadow: var(--lf-shadow-field-active);
+}
+
+.localform-builder-canvas .localform-field-card.is-active,
+.localform-builder-canvas .localform-field-card:focus-within {
+  border-left-color: var(--lf-primary);
+}
+
+/* Lift the card with an open dropdown above its sibling cards. */
+.localform-field-card:has(.localform-field-menu.is-open),
+.localform-field-card:has(.localform-type-menu.is-open) {
+  z-index: 40;
+}
+
+.localform-field-card-inner {
+  padding: 0;
+}
+
+/* Drag affordance: a dot grid centred on the card's top edge, replacing the
+   old full-width toolbar row. The actions moved down into the question row,
+   so this element is now the handle and nothing else. */
+.localform-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+}
+
+.localform-field-handle {
+  width: 22px;
+  height: 11px;
+  cursor: move;
+  opacity: 0;
+  background-image: radial-gradient(circle, #c8c6c4 1.6px, transparent 1.7px);
+  background-size: 7px 6px;
+  background-position: center;
+  transition: opacity 0.15s ease;
+}
+
+.localform-field-card.is-active .localform-field-handle,
+.localform-field-card:focus-within .localform-field-handle,
+.localform-field-card:hover .localform-field-handle {
+  opacity: 1;
+}
+
+/* Duplicate / delete / kebab, inline at the end of the question row. Hidden
+   until the card is engaged so resting cards read as plain content. */
+.localform-field-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.localform-field-card.is-active .localform-field-actions,
+.localform-field-card:focus-within .localform-field-actions,
+.localform-field-card:hover .localform-field-actions {
+  opacity: 1;
+}
+
+.localform-field-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.localform-field-actions button .dashicons {
+  font-size: 17px;
+  width: 17px;
+  height: 17px;
+}
+
+.localform-field-actions button:hover {
+  color: #d13438;
+  background: #fde2e2;
+}
+
+.localform-field-actions .localform-field-menu-toggle:hover,
+.localform-field-actions .localform-duplicate-field:hover {
+  color: var(--lf-text);
+  background: #f3f2f1;
+}
+
+.localform-field-menu-wrap {
+  position: relative;
+}
+
+.localform-field-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 190px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--lf-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  z-index: 20;
+}
+
+.localform-field-menu.is-open {
+  display: block;
+}
+
+.localform-field-menu .localform-field-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--lf-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.localform-field-menu .localform-field-menu-item:hover {
+  color: var(--lf-text);
+  background: #f3f2f1;
+}
+
+.localform-field-menu .localform-field-menu-item .dashicons {
+  visibility: hidden;
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.localform-field-menu .localform-field-menu-item.is-active .dashicons {
+  visibility: visible;
+}
+
+/* Field type dropdown (enhanced select) */
+.localform-field-type {
+  position: relative;
+}
+
+.localform-type-enhanced .localform-field-type-select {
+  display: none;
+}
+
+.localform-type-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  max-width: 100%;
+  padding: 0 10px 0 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 13.5px;
+  font-family: inherit;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.localform-field-card.is-active .localform-type-trigger,
+.localform-field-card:focus-within .localform-type-trigger,
+.localform-type-trigger:hover,
+.localform-type-trigger:focus {
+  background: #fff;
+  border-color: var(--lf-border);
+  color: var(--lf-text);
+  outline: none;
+}
+
+/* Weight is bound to the card state, not to :hover - switching it on hover
+   would resize the auto-width trigger and nudge the row. */
+.localform-field-card.is-active .localform-type-trigger,
+.localform-field-card:focus-within .localform-type-trigger {
+  font-weight: 600;
+}
+
+.localform-type-trigger:hover,
+.localform-type-trigger:focus {
+  border-color: var(--lf-purple);
+}
+
+.localform-type-trigger .dashicons {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--lf-muted);
+}
+
+/* The type icon picks up the accent once the card is being edited. */
+.localform-field-card.is-active .localform-type-trigger .dashicons,
+.localform-field-card:focus-within .localform-type-trigger .dashicons {
+  color: var(--lf-primary);
+}
+
+.localform-type-trigger-label {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.localform-type-caret {
+  flex-shrink: 0;
+}
+
+/* Anchored to the trigger's right edge: the wrapper is content-width now, so
+   stretching the menu across it would make it too narrow to read. */
+.localform-type-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 210px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--lf-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  z-index: 30;
+}
+
+.localform-type-menu.is-open {
+  display: block;
+}
+
+.localform-type-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--lf-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.localform-type-option:hover {
+  background: #f3f2f1;
+}
+
+.localform-type-option .dashicons {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--lf-muted);
+}
+
+.localform-type-option-label {
+  flex: 1;
+}
+
+.localform-type-option .localform-type-check {
+  visibility: hidden;
+}
+
+.localform-type-option.is-selected {
+  background: #f0f6fc;
+}
+
+.localform-type-option.is-selected .localform-type-check {
+  visibility: visible;
+  color: var(--lf-purple);
+}
+
+.localform-field-row--name {
+  display: none;
+}
+
+.localform-field-card.localform-show-name .localform-field-row--name {
+  display: block;
+}
+
+.localform-field-card.is-static-block .localform-field-row--name,
+.localform-field-card.is-static-block .localform-field-row--placeholder,
+.localform-field-card.is-static-block .localform-field-footer,
+.localform-field-card.is-static-block .localform-field-menu-wrap {
+  display: none !important;
+}
+
+.localform-field-card.is-section {
+  border-left: 4px solid var(--lf-purple);
+  border-radius: 0 var(--lf-radius-card) var(--lf-radius-card) 0;
+}
+
+.localform-field-card.is-section::before {
+  content: "Page break";
+  display: block;
+  padding: 14px 24px 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lf-purple);
+}
+
+.localform-field-card.is-section .localform-field-label-input {
+  font-size: 1.05em;
+  font-weight: 600;
+}
+
+.localform-field-card.is-section .localform-field-type {
+  display: none;
+}
+
+.localform-field-row--content textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+.localform-field-row--range label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  margin-bottom: 6px;
+}
+
+.localform-range-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.localform-range-inputs input[type="number"] {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--lf-text);
+  background: #fff;
+}
+
+.localform-range-inputs input[type="number"]:focus {
+  outline: none;
+  border-color: var(--lf-purple);
+}
+
+.localform-range-sep {
+  flex-shrink: 0;
+  font-size: 14px;
+  color: var(--lf-muted);
+}
+
+.localform-image-block-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.localform-image-block-item {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #f3f2f1;
+}
+
+.localform-image-block-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.localform-image-block-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.localform-image-block-remove:hover {
+  background: #d13438;
+}
+
+.localform-image-block-remove .dashicons {
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
+}
+
+.localform-image-block-select {
+  background: transparent !important;
+  border-color: var(--lf-purple) !important;
+  color: var(--lf-purple) !important;
+  border-radius: 4px !important;
+  font-size: 13px !important;
+  padding: 4px 12px !important;
+}
+
+/* The card's own gutter. The header (drag dots) and footer set their own, so
+   the inner wrapper stays padding-free. */
+.localform-field-body {
+  padding: 2px 24px 18px;
+}
+
+.localform-field-row {
+  margin-bottom: 14px;
+}
+
+/* Question, type picker and row actions share one baseline-centred line. */
+.localform-field-row--question {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.localform-field-question {
+  flex: 1;
+  min-width: 0;
+}
+
+.localform-field-type {
+  flex-shrink: 0;
+  max-width: 190px;
+}
+
+.localform-field-row input,
+.localform-field-row select,
+.localform-field-row textarea,
+.localform-field-question input,
+.localform-field-type select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  font-size: 14px;
+  font-family: inherit;
+  background: #fff;
+  color: var(--lf-text);
+  box-sizing: border-box;
+}
+
+.localform-field-row input:focus,
+.localform-field-row select:focus,
+.localform-field-row textarea:focus {
+  outline: none;
+  border-color: var(--lf-purple);
+  box-shadow: 0 0 0 3px var(--lf-purple-light);
+}
+
+.localform-field-question input {
+  font-size: 17px;
+  font-weight: 600;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* The underline is the card's "you are editing this" cue, so it appears with
+   the active state rather than only while the caret is in the input. */
+.localform-field-card.is-active .localform-field-question input,
+.localform-field-card:focus-within .localform-field-question input,
+.localform-field-question input:focus {
+  outline: none;
+  border-bottom-color: var(--lf-purple);
+}
+
+.localform-builder-canvas .localform-field-card.is-active .localform-field-question input,
+.localform-builder-canvas .localform-field-card:focus-within .localform-field-question input,
+.localform-builder-canvas .localform-field-question input:focus {
+  border-bottom-color: var(--lf-primary);
+}
+
+/* Placeholder doubles as the field's help line - quiet text, not a boxed
+   input, so it reads as secondary to the question above it. */
+.localform-field-row--placeholder input {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 0 8px;
+  font-size: 13.5px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-field-row--placeholder input:focus {
+  box-shadow: none;
+  border-bottom: 1px solid var(--lf-border);
+  padding-bottom: 7px;
+}
+
+.localform-field-type select {
+  cursor: pointer;
+}
+
+.localform-field-options label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-options-list {
+  margin-bottom: 8px;
+}
+
+.localform-option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.localform-option-row input {
+  flex: 1;
+}
+
+.localform-option-row button {
+  background: transparent;
+  border: none;
+  color: var(--lf-muted);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 4px;
+}
+
+.localform-option-row button:hover {
+  color: #d13438;
+  background: #fde2e2;
+}
+
+.localform-add-option {
+  background: transparent !important;
+  border-color: var(--lf-purple) !important;
+  color: var(--lf-purple) !important;
+  border-radius: 4px !important;
+  font-size: 13px !important;
+  padding: 4px 12px !important;
+}
+
+/* Settings row: the card's switches sit side by side as pills that wrap, and
+   any expanded controls belonging to them break onto their own full line. */
+.localform-field-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px;
+  border-top: 1px solid transparent;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: opacity 0.15s ease;
+}
+
+.localform-field-card.is-active .localform-field-footer,
+.localform-field-card:focus-within .localform-field-footer,
+.localform-field-card:hover .localform-field-footer {
+  padding: 12px 24px;
+  border-top-color: #f3f2f1;
+  /* No fixed cap: rows added here (required, Pro conditions, Pro prefill,
+     each wrapping to multiple lines of their own) vary in height, and only
+     opacity is transitioned above, so max-height never needs to animate. */
+  max-height: none;
+  overflow: visible;
+  opacity: 1;
+}
+
+.localform-required-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--lf-text-secondary);
+}
+
+/* Pro panels (conditions, prefill) are appended into this footer as boxes of
+   their own. `display: contents` dissolves that box so the panel's toggle
+   joins the pill row and its controls become a sibling flex item - the panel
+   keeps owning its markup, the footer owns the layout. */
+.localform-field-footer .localform-pro-condition,
+.localform-field-footer .localform-pro-prefill {
+  display: contents;
+}
+
+.localform-field-footer .localform-pro-condition-controls,
+.localform-field-footer .localform-pro-prefill-controls {
+  flex: 0 0 100%;
+  margin-top: 0;
+  padding: 12px;
+  background: var(--lf-sidebar);
+  border: 1px solid var(--lf-border);
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+/* Every switch in the footer wears the same pill. */
+.localform-field-footer .localform-required-toggle,
+.localform-field-footer .localform-pro-condition-toggle,
+.localform-field-footer .localform-pro-prefill-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  margin: 0;
+  padding: 0 12px 0 10px;
+  border: 1px solid #ececec;
+  border-radius: 15px;
+  background: var(--lf-sidebar);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.localform-field-footer .localform-required-toggle:has(:checked),
+.localform-field-footer .localform-pro-condition-toggle:has(:checked),
+.localform-field-footer .localform-pro-prefill-toggle:has(:checked) {
+  background: var(--lf-purple-light);
+  border-color: transparent;
+  font-weight: 600;
+  color: var(--lf-purple-dark);
+}
+
+/* Reusable pill-shaped on/off switch. Add this class to a native
+   <input type="checkbox"> - no extra wrapper markup needed.
+   wp-admin's own `input[type="checkbox"]` skin (border/radius/background/
+   box-shadow, plus a dashicon glyph on ::before when checked) outranks a
+   plain class selector on specificity alone, so this needs both the
+   `input[type="checkbox"]` qualifier and !important to reliably win. */
+input[type="checkbox"].localform-switch-input {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  position: relative;
+  display: inline-block;
+  width: 34px !important;
+  height: 20px !important;
+  min-width: 34px;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 1px solid var(--lf-border) !important;
+  border-radius: 999px !important;
+  background: #d3d1cf !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  outline: none;
+  flex-shrink: 0;
+  vertical-align: middle;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+input[type="checkbox"].localform-switch-input::before {
+  content: "" !important;
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease;
+}
+
+input[type="checkbox"].localform-switch-input:checked {
+  background: var(--lf-purple) !important;
+  border-color: var(--lf-purple) !important;
+}
+
+input[type="checkbox"].localform-switch-input:checked::before {
+  transform: translateX(14px);
+}
+
+input[type="checkbox"].localform-switch-input:focus-visible {
+  box-shadow: 0 0 0 3px var(--lf-purple-light) !important;
+}
+
+/* Compact variant for the field-card footer pills. The base component above
+   needs !important to outrank wp-admin's own checkbox skin, so resizing it
+   here needs the same. */
+.localform-field-footer input[type="checkbox"].localform-switch-input {
+  width: 28px !important;
+  height: 16px !important;
+  min-width: 28px;
+}
+
+.localform-field-footer input[type="checkbox"].localform-switch-input::before {
+  width: 12px;
+  height: 12px;
+}
+
+.localform-field-footer
+  input[type="checkbox"].localform-switch-input:checked::before {
+  transform: translateX(12px);
+}
+
+/* Add question button */
+.localform-add-question-bar {
+  display: flex;
+  justify-content: center;
+  margin: 28px 0;
+}
+
+.localform-add-question-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: var(--lf-purple);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: var(--lf-shadow-card);
+  transition:
+    background 0.15s ease,
+    transform 0.15s ease;
+}
+
+.localform-add-question-btn:hover {
+  background: var(--lf-purple-dark);
+  transform: scale(1.05);
+}
+
+.localform-add-question-btn .dashicons {
+  font-size: 22px;
+  width: 22px;
+  height: 22px;
+}
+
+/* Sortable placeholder */
+.localform-field-placeholder {
+  border: 2px dashed var(--lf-purple);
+  background: rgba(98, 100, 167, 0.06);
+  border-radius: var(--lf-radius-card);
+  height: 100px;
+  margin-bottom: 16px;
+}
+
+/* Floating toolbar (Google Forms hallmark): sits to the right of the
+   centered column on wide viewports; the center "+" button above is the
+   fallback entry point everywhere else. */
+.localform-floating-toolbar {
+  position: absolute;
+  top: 20px;
+  left: 100%;
+  margin-left: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: #fff;
+  border-radius: 24px;
+  box-shadow: var(--lf-shadow-card);
+  padding: 10px 6px;
+}
+
+.localform-floating-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.localform-floating-btn:hover:not(:disabled) {
+  background: var(--lf-purple-light);
+  color: var(--lf-purple);
+}
+
+.localform-floating-btn:disabled {
+  color: var(--lf-muted);
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Settings tab: same card-per-section content, laid out as a centered
+   column instead of a cramped sidebar. */
+.localform-builder-settings {
+  min-height: calc(100vh - 96px);
+  background: var(--lf-bg);
+  padding: 36px 32px 120px;
+}
+
+.localform-builder-settings-inner {
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.localform-settings-card {
+  background: var(--lf-surface);
+  border-radius: var(--lf-radius);
+  box-shadow: var(--lf-shadow-card);
+  padding: 20px 24px;
+}
+
+/* Responses tab: the same per-question summary used on the standalone
+   Responses admin page, shown inline so it never requires leaving the
+   builder. */
+.localform-builder-responses {
+  min-height: calc(100vh - 96px);
+  background: var(--lf-bg);
+  padding: 36px 32px 120px;
+}
+
+.localform-builder-responses-inner {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.localform-builder-responses-inner .notice {
+  margin: 0 0 16px;
+}
+
+.localform-responses-more {
+  text-align: center;
+  margin-top: 8px;
+}
+
+.localform-responses-more a {
+  color: var(--lf-purple);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.localform-responses-more a:hover {
+  text-decoration: underline;
+}
+
+.localform-settings-card h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--lf-text);
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--lf-border);
+}
+
+/* Sub-heading inside a settings card, for a card that holds two separate
+   actions (e.g. download a backup vs. restore one). */
+.localform-settings-card h4 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lf-text);
+  margin: 24px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lf-border);
+}
+
+.localform-form-settings {
+  margin-bottom: 0;
+}
+
+.localform-form-settings p {
+  margin: 0 0 14px;
+}
+
+.localform-form-settings label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-form-settings input,
+.localform-form-settings select,
+.localform-form-settings textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: #fff;
+  font-size: 13px;
+  color: var(--lf-text);
+}
+
+.localform-slug-field {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.localform-slug-prefix {
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--lf-sidebar);
+  border-right: 1px solid var(--lf-border);
+  color: var(--lf-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow-x: auto;
+  max-width: 45%;
+}
+
+.localform-slug-field input {
+  flex: 1;
+  min-width: 0;
+  border: none !important;
+  border-radius: 0 !important;
+}
+
+.localform-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--lf-text);
+}
+
+.localform-form-settings .description {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--lf-muted);
+}
+
+/* Custom fields (webhook metadata) */
+.localform-custom-fields-list {
+  margin-bottom: 10px;
+}
+
+.localform-custom-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.localform-custom-field-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.localform-custom-field-row .localform-remove-custom-field {
+  flex-shrink: 0;
+  padding: 4px 6px;
+}
+
+.localform-custom-field-row .localform-remove-custom-field .dashicons {
+  color: var(--lf-muted);
+}
+
+.localform-custom-field-row .localform-remove-custom-field:hover .dashicons {
+  color: #d13438;
+}
+
+/* Tags */
+.localform-tags-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.localform-tags-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.localform-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  background: var(--lf-purple-light);
+  color: var(--lf-purple-dark);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.localform-tag-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--lf-purple-dark);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.localform-tag-remove:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.localform-tags-input {
+  flex: 1;
+  min-width: 90px;
+  border: none !important;
+  padding: 4px 2px !important;
+}
+
+.localform-tags-input:focus {
+  outline: none;
+  box-shadow: none !important;
+}
+
+/* Admin list pages */
+.localform-admin-page {
+  max-width: 1200px;
+}
+
+.localform-submission-filter,
+.localform-log-filter,
+.localform-tag-filter {
+  margin: 16px 0;
+  display: flex;
+  gap: 12px;
+}
+
+.localform-submission-filter select,
+.localform-log-filter select,
+.localform-tag-filter select {
+  min-width: 220px;
+}
+
+.localform-tag-badge {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--lf-purple-light);
+  color: var(--lf-purple-dark);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.localform-tag-badge:hover {
+  background: var(--lf-purple);
+  color: #fff;
+}
+
+.localform-status {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.localform-status--completed {
+  background: #d1e7dd;
+  color: #0f5132;
+}
+
+.localform-status--pending {
+  background: #fff3cd;
+  color: #664d03;
+}
+
+.localform-status--failed {
+  background: #f8d7da;
+  color: #842029;
+}
+
+.localform-status--publish {
+  background: #d1e7dd;
+  color: #0f5132;
+}
+
+.localform-status--draft {
+  background: #e9ecef;
+  color: #495057;
+}
+
+/* Status toggle button in the top bar */
+.localform-status-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition:
+    opacity 0.15s ease,
+    filter 0.15s ease;
+  white-space: nowrap;
+}
+
+.localform-status-toggle:hover {
+  filter: brightness(0.94);
+}
+
+.localform-status-toggle--publish {
+  background: #d1e7dd;
+  color: #0f5132;
+}
+
+.localform-status-toggle--draft {
+  background: #e9ecef;
+  color: #495057;
+}
+
+.localform-log-payload,
+.localform-log-response {
+  background: #f6f7f7;
+  border: 1px solid var(--lf-border);
+  padding: 12px;
+  border-radius: 4px;
+  overflow: auto;
+  max-height: 300px;
+  font-size: 12px;
+}
+
+.localform-log-response {
+  margin-top: 8px;
+}
+
+/* Responses summary */
+.localform-responses-tabs {
+  margin-bottom: 16px;
+}
+
+.localform-summary {
+  max-width: 760px;
+}
+
+.localform-summary-total {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 4px 0 16px;
+}
+
+.localform-summary-empty {
+  margin: 24px 0;
+  color: #646970;
+}
+
+.localform-summary-card {
+  background: #fff;
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.localform-summary-question {
+  margin: 0 0 2px;
+  font-size: 14px;
+}
+
+.localform-summary-answered {
+  margin: 0 0 12px;
+  color: #646970;
+  font-size: 12px;
+}
+
+.localform-summary-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.localform-summary-bar-label {
+  flex: 0 0 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.localform-summary-bar-track {
+  flex: 1;
+  background: #f0f0f1;
+  border-radius: 999px;
+  height: 14px;
+  overflow: hidden;
+}
+
+.localform-summary-bar {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--localform-summary-accent, var(--lf-purple));
+}
+
+.localform-summary-bar-count {
+  flex: 0 0 90px;
+  text-align: right;
+  color: #646970;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.localform-summary-stats {
+  display: flex;
+  gap: 32px;
+}
+
+.localform-summary-stat {
+  display: flex;
+  flex-direction: column;
+}
+
+.localform-summary-stat-value {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--localform-summary-accent, var(--lf-purple));
+}
+
+.localform-summary-stat-label {
+  color: #646970;
+  font-size: 12px;
+}
+
+.localform-summary-samples {
+  margin: 0;
+}
+
+.localform-summary-samples li {
+  background: #f6f7f7;
+  border-radius: 4px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+}
+
+.localform-summary-more {
+  color: #646970;
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+
+/* Responsive: the floating toolbar needs room beside the 760px column;
+   below that, the center "+" button (always present) is the entry point. */
+@media (max-width: 1300px) {
+  .localform-floating-toolbar {
+    display: none;
+  }
+}
+
+/* Settings page: consistent table used in logs and webhook-fields sections */
+.localform-settings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.localform-settings-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--lf-muted);
+  padding: 0 10px 10px;
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.localform-settings-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--lf-border);
+  color: var(--lf-text);
+  vertical-align: middle;
+}
+
+.localform-settings-table tbody tr:last-child > td {
+  border-bottom: none;
+}
+
+.localform-settings-table tbody tr:hover > td {
+  background: var(--lf-bg);
+}
+
+.localform-table-detail-row > td {
+  padding: 0 10px 10px !important;
+  border-bottom: none !important;
+}
+
+.localform-table-detail-row details {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-table-detail-row summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+.localform-table-empty {
+  color: var(--lf-muted);
+  padding: 20px 10px !important;
+  border-bottom: none !important;
+}
+
+/* Settings table: editable inputs (used in webhook fields) */
+.localform-settings-table input[type="text"] {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: #fff;
+  font-size: 13px;
+  color: var(--lf-text);
+  box-sizing: border-box;
+}
+
+.localform-settings-table input[type="text"]:focus {
+  border-color: var(--lf-purple);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--lf-purple-light);
+}
+
+/* Log filter bar */
+.localform-log-filter {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  align-items: center;
+}
+
+.localform-log-filter select {
+  padding: 7px 10px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: #fff;
+  font-size: 13px;
+  color: var(--lf-text);
+  cursor: pointer;
+}
+
+/* Table pagination */
+.localform-table-pagination {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--lf-border);
+}
+
+/* Success/error notice inside settings sections */
+.localform-settings-notice {
+  padding: 10px 14px;
+  border-radius: 4px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.localform-settings-notice--success {
+  background: #e8f5e9;
+  color: #1b5e20;
+  border-left: 3px solid #4caf50;
+}
+
+/* ---- Brand strip: logo + wordmark above a page's native heading --- */
+.localform-page-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+
+.localform-page-header-logo {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.localform-page-header-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lf-text-secondary);
+}
+
+/* ---- Settings page: full-width sidebar layout --------------------- */
+.localform-settings-page {
+  margin-left: -20px;
+  padding: 0;
+}
+
+.localform-settings-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 32px;
+  background: var(--lf-surface);
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.localform-settings-header-logo {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.localform-settings-header-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.localform-settings-header-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--lf-text);
+}
+
+.localform-settings-header-subtitle {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+/* Settings sub-nav (e.g. Webhooks > Configuration | Logs) */
+.localform-settings-sub-nav {
+  display: flex;
+  gap: 0;
+  margin: -4px 0 24px;
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.localform-settings-sub-nav-item {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lf-text-secondary);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.localform-settings-sub-nav-item:hover {
+  color: var(--lf-text);
+  border-bottom-color: var(--lf-muted);
+}
+
+.localform-settings-sub-nav-item.is-active {
+  color: var(--lf-purple);
+  border-bottom-color: var(--lf-purple);
+  font-weight: 600;
+}
+
+.localform-settings-layout {
+  display: flex;
+  min-height: calc(100vh - 32px);
+}
+
+.localform-settings-sidebar {
+  width: 200px;
+  flex-shrink: 0;
+  background: var(--lf-surface);
+  border-right: 1px solid var(--lf-border);
+  padding: 16px 0;
+  box-sizing: border-box;
+}
+
+.localform-settings-sidebar-heading {
+  padding: 6px 16px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--lf-muted);
+}
+
+.localform-settings-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lf-text-secondary);
+  text-decoration: none;
+  border-left: 3px solid transparent;
+  transition:
+    color 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.localform-settings-sidebar-item:hover {
+  color: var(--lf-text);
+  background: var(--lf-bg);
+}
+
+.localform-settings-sidebar-item.is-active {
+  color: var(--lf-purple);
+  border-left-color: var(--lf-purple);
+  background: var(--lf-purple-light);
+  font-weight: 600;
+}
+
+.localform-settings-sidebar-item .dashicons {
+  font-size: 15px;
+  width: 15px;
+  height: 15px;
+  color: inherit;
+  flex-shrink: 0;
+}
+
+.localform-settings-content {
+  flex: 1;
+  background: var(--lf-bg);
+  padding: 28px 36px 60px;
+  min-width: 0;
+}
+
+.localform-settings-content-title {
+  margin: 0 0 20px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--lf-text);
+}
+
+@media (max-width: 782px) {
+  .localform-settings-layout {
+    flex-direction: column;
+  }
+
+  .localform-settings-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--lf-border);
+    display: flex;
+    flex-wrap: wrap;
+    padding: 8px;
+    gap: 2px;
+  }
+
+  .localform-settings-sidebar-heading {
+    display: none;
+  }
+
+  .localform-settings-sidebar-item {
+    border-left: none;
+    border-bottom: 3px solid transparent;
+    border-radius: 4px;
+    padding: 6px 12px;
+  }
+
+  .localform-settings-sidebar-item.is-active {
+    border-left: none;
+    border-bottom-color: var(--lf-purple);
+  }
+}
+
+/* The JS wraps .localform-builder-settings-inner in this two-column grid
+   the first time the Settings tab is opened.                             */
+.localform-settings-nav-wrapper {
+  display: grid;
+  grid-template-columns: 176px 1fr;
+  gap: 28px;
+  max-width: 880px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.localform-settings-nav-wrapper .localform-builder-settings-inner {
+  max-width: none;
+  margin: 0;
+}
+
+.localform-settings-nav {
+  position: sticky;
+  top: 96px;
+  background: var(--lf-surface);
+  border-radius: var(--lf-radius);
+  box-shadow: var(--lf-shadow-card);
+  padding: 6px 0;
+  overflow: hidden;
+}
+
+.localform-settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 14px;
+  border: none;
+  border-left: 3px solid transparent;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.localform-settings-nav-item:hover {
+  color: var(--lf-text);
+  background: var(--lf-bg);
+}
+
+.localform-settings-nav-item.is-active {
+  color: var(--lf-purple);
+  border-left-color: var(--lf-purple);
+  background: var(--lf-purple-light);
+  font-weight: 600;
+}
+
+.localform-settings-nav-item .dashicons {
+  font-size: 15px;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: inherit;
+}
+
+.localform-settings-nav-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 900px) {
+  .localform-settings-nav-wrapper {
+    grid-template-columns: 1fr;
+  }
+
+  .localform-settings-nav {
+    display: none;
+  }
+}
+
+/* Pro upsell inside settings cards */
+.localform-pro-badge {
+  display: inline-block;
+  background: var(--lf-primary);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 1px 7px;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+
+.localform-pro-upsell {
+  padding: 16px 20px;
+  background: var(--lf-purple-light);
+  border-radius: var(--lf-radius);
+  color: var(--lf-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.localform-pro-upsell p {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .localform-builder-tabs {
+    gap: 0;
+  }
+
+  .localform-builder-tab {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .localform-title-mirror {
+    min-width: 120px;
+  }
+}

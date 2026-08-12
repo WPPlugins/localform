@@ -1,0 +1,66 @@
+<?php
+/**
+ * LocalForm Uninstall
+ *
+ * Removes all plugin data when the plugin is uninstalled, unless the site has
+ * opted out via Settings -> Data -> "Keep my data when the plugin is deleted".
+ *
+ * @package LocalForm
+ */
+
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+	exit;
+}
+
+global $wpdb;
+
+// Cron events are not user data, so they go regardless of the retention choice:
+// leaving them scheduled would keep firing hooks that no longer have a handler.
+foreach ( [ 'localform_cleanup_webhook_logs', 'localform_cleanup_submissions', 'localform_deliver_webhook', 'flowform_cleanup_webhook_logs', 'flowform_cleanup_submissions', 'flowform_deliver_webhook' ] as $localform_hook ) {
+	wp_unschedule_hook( $localform_hook );
+}
+
+/*
+ * "Keep my data when the plugin is deleted" (Settings -> Data -> Plugin Removal).
+ * When enabled, everything below is skipped so a reinstall picks the site back up
+ * where it left off. The settings row itself is preserved too, so the choice
+ * survives the reinstall.
+ */
+$localform_settings = get_option( 'localform_settings' );
+
+if ( ! is_array( $localform_settings ) ) {
+	$localform_settings = get_option( 'flowform_settings' );
+}
+
+if ( is_array( $localform_settings ) && ! empty( $localform_settings['keep_data_on_uninstall'] ) ) {
+	return;
+}
+
+// Drop custom tables. The `flowform_*` names are from releases before the
+// plugin was renamed, and may still be present if it was uninstalled before
+// the rename migration had a chance to run.
+$localform_tables = [
+	$wpdb->prefix . 'localform_forms',
+	$wpdb->prefix . 'localform_submissions',
+	$wpdb->prefix . 'localform_webhook_logs',
+	$wpdb->prefix . 'flowform_forms',
+	$wpdb->prefix . 'flowform_submissions',
+	$wpdb->prefix . 'flowform_webhook_logs',
+];
+
+foreach ( $localform_tables as $localform_table ) {
+	// Table identifiers cannot be parameterized; every name here is built from
+	// the site's own prefix and a hard-coded plugin suffix. Dropping the plugin's
+	// own tables is the whole point of an uninstall routine.
+	$wpdb->query( "DROP TABLE IF EXISTS `{$localform_table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
+}
+
+// Delete options.
+delete_option( 'localform_settings' );
+delete_option( 'localform_db_version' );
+delete_option( 'flowform_settings' );
+delete_option( 'flowform_db_version' );
+
+// Remove the post meta linking generated pages to their form.
+delete_post_meta_by_key( '_localform_form_id' );
+delete_post_meta_by_key( '_flowform_form_id' );

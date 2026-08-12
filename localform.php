@@ -1,0 +1,117 @@
+<?php
+/**
+ * Plugin Name: LocalForm Form Builder for Surveys and Registrations
+ * Description: Simple form builder for surveys, sign-ups, and event registrations: share a link, collect responses on your own site, and deliver them to any webhook.
+ * Version: 1.12.0
+ * Requires at least: 6.0
+ * Requires PHP: 8.1
+ * Author: thexerox
+ * License: GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain: localform
+ * Domain Path: /languages
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'LOCALFORM_VERSION', '1.12.0' );
+define( 'LOCALFORM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'LOCALFORM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
+define( 'LOCALFORM_PLUGIN_FILE', __FILE__ );
+define( 'LOCALFORM_TABLE_FORMS', 'localform_forms' );
+define( 'LOCALFORM_TABLE_SUBMISSIONS', 'localform_submissions' );
+define( 'LOCALFORM_TABLE_WEBHOOK_LOGS', 'localform_webhook_logs' );
+
+/**
+ * Fires once LocalForm's own classes are loaded and initialized, before the
+ * `plugins_loaded` callback returns. Any add-on should hook this to register
+ * its field types, filters, settings and assets against this plugin's
+ * extension points. All LocalForm\* classes and the `localform_*` filters below
+ * are available at this point.
+ *
+ * Every feature this plugin ships is unconditionally available: there is no
+ * license check, no capability gate beyond WordPress's own `manage_options`,
+ * and no code path that depends on another plugin being installed.
+ *
+ * @since 0.6.0
+ */
+function localform_loaded(): void {
+	do_action( 'localform_loaded' );
+}
+
+/**
+ * Autoloader.
+ */
+spl_autoload_register(
+	function ( $class ) {
+		$prefix = 'LocalForm\\';
+		$base_dir = LOCALFORM_PLUGIN_DIR . 'includes/';
+
+		$len = strlen( $prefix );
+		if ( strncmp( $prefix, $class, $len ) !== 0 ) {
+			return;
+		}
+
+		$relative_class = substr( $class, $len );
+		$file = $base_dir . 'class-' . str_replace( '\\', '/', strtolower( str_replace( '_', '-', $relative_class ) ) ) . '.php';
+
+		if ( file_exists( $file ) ) {
+			require $file;
+		}
+	}
+);
+
+/**
+ * Activation hook: create custom tables and register rewrite rules.
+ */
+register_activation_hook(
+	__FILE__,
+	function () {
+		LocalForm\Database::migrate_legacy_data();
+		LocalForm\Database::install();
+		LocalForm\Page::register_rewrite_rules();
+		LocalForm\Webhook::schedule_cleanup();
+		LocalForm\Submission::schedule_cleanup();
+		flush_rewrite_rules();
+	}
+);
+
+/**
+ * Deactivation hook.
+ */
+register_deactivation_hook(
+	__FILE__,
+	function () {
+		LocalForm\Webhook::unschedule_cleanup();
+		LocalForm\Submission::unschedule_cleanup();
+		flush_rewrite_rules();
+	}
+);
+
+/**
+ * Initialize the plugin.
+ */
+add_action(
+	'plugins_loaded',
+	function () {
+		// No load_plugin_textdomain() call: WordPress 4.6+ loads translations for
+		// plugins hosted on WordPress.org automatically, on demand.
+
+		LocalForm\Database::init();
+		LocalForm\Admin::init();
+		LocalForm\Frontend::init();
+		LocalForm\Submission::init();
+		LocalForm\Submission_Handler::init();
+		LocalForm\Webhook::init();
+		LocalForm\Settings::init();
+		LocalForm\Security::init();
+		LocalForm\Page::init();
+		LocalForm\Email::init();
+		LocalForm\Embed::init();
+		LocalForm\Rest_Api::init();
+
+		localform_loaded();
+	}
+);
