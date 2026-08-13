@@ -138,6 +138,17 @@ class Admin {
 					'published'           => __( 'Published', 'localform' ),
 					'draft'               => __( 'Draft', 'localform' ),
 					'copied'              => __( 'Copied!', 'localform' ),
+					// Diagram view. %d is filled in by diagram.js rather than
+					// sprintf(), so the placeholder has to survive translation.
+					'diagram_start'       => __( 'Start', 'localform' ),
+					'diagram_untitled_section' => __( 'Untitled section', 'localform' ),
+					'diagram_untitled'    => __( 'Untitled question', 'localform' ),
+					'diagram_one_question' => __( '1 question', 'localform' ),
+					/* translators: %d: number of questions in a section. */
+					'diagram_n_questions' => __( '%d questions', 'localform' ),
+					'diagram_open_question' => __( 'Open in the builder', 'localform' ),
+					'diagram_empty_section' => __( 'No questions yet.', 'localform' ),
+					'diagram_empty'       => __( 'Add a question to see the diagram of your form.', 'localform' ),
 				],
 				'fonts'   => Fonts::for_script(),
 			]
@@ -188,6 +199,15 @@ class Admin {
 			<?php self::render_brand_strip(); ?>
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Forms', 'localform' ); ?></h1>
 			<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add New', 'localform' ); ?></a>
+			<?php
+			/**
+			 * Fires after the "Add New" button on the Forms list, for an add-on
+			 * that offers another way of starting a form.
+			 *
+			 * @param array<int, object> $forms The forms being listed, after tag filtering.
+			 */
+			do_action( 'localform_forms_page_actions', $forms );
+			?>
 			<hr class="wp-header-end">
 			<?php if ( ! empty( $all_tags ) ) : ?>
 				<form method="get" class="localform-tag-filter">
@@ -392,11 +412,21 @@ class Admin {
 							</div>
 						<?php endif; ?>
 
-						<!-- 
+						<?php
+						/**
+						 * Fires in the builder's top bar, before the diagram and
+						 * design buttons, for an add-on that wants a control of
+						 * its own next to them. Anything rendered here sits
+						 * inside the form element, so use `type="button"`.
+						 *
+						 * @param object|null $form The form being edited, null when creating.
+						 */
+						do_action( 'localform_builder_actions', $form );
+						?>
+
 						<button type="button" class="localform-icon-btn localform-diagram-btn" id="localform-diagram-btn" aria-pressed="false" aria-controls="localform-diagram" title="<?php esc_attr_e( 'Diagram view', 'localform' ); ?>">
-							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="5" rx="1.2" stroke="#605e5c" stroke-width="1.4"/><rect x="2.5" y="16.5" width="7" height="5" rx="1.2" stroke="#605e5c" stroke-width="1.4"/><rect x="14.5" y="16.5" width="7" height="5" rx="1.2" stroke="#605e5c" stroke-width="1.4"/><path d="M12 7.5v4.5M6 16.5V12h12v4.5" stroke="#605e5c" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="2.5" y="16.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="14.5" y="16.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M12 7.5v4.5M6 16.5V12h12v4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
 						</button>
-						-->
 
 						<div class="localform-design-wrap">
 							<button type="button" class="localform-icon-btn localform-design-btn" id="localform-design-btn" title="<?php esc_attr_e( 'Design', 'localform' ); ?>">
@@ -531,7 +561,7 @@ class Admin {
 						<!-- Diagram view: a read-only overview of sections and
 						     the logic between questions, built client-side from
 						     the builder cards so it follows unsaved edits. -->
-						<!-- <div class="localform-diagram" id="localform-diagram" hidden>
+						<div class="localform-diagram" id="localform-diagram" hidden>
 							<div class="localform-diagram-inner">
 								<div class="localform-diagram-head">
 									<h2><?php esc_html_e( 'Form diagram', 'localform' ); ?></h2>
@@ -540,7 +570,6 @@ class Admin {
 								<div class="localform-diagram-flow"></div>
 							</div>
 						</div>
-						-->
 					</div>
 
 					<?php self::render_responses_tab( $form, $form_id ); ?>

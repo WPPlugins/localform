@@ -1,122 +1,170 @@
 === LocalForm Form Builder for Surveys and Registrations ===
 Contributors: thexerox
 Tags: forms, surveys, form builder, webhooks, registration
-Requires at least: 6.0
+Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 1.12.0
+Stable tag: 2.0.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A form builder for surveys, sign-ups and event registrations. Publish a form, share the link, and keep every response on your own site.
+Build a form for a survey, sign-up or event registration, share the link, and keep every response on your own site.
 
 == Description ==
 
-LocalForm is a form builder for WordPress. Build a form in minutes in a clean, distraction-free builder, publish it to an auto-generated page, and share the link - no page building, no shortcode wrangling, no fighting your theme's CSS.
+LocalForm is a form builder for WordPress. Add your questions, drag them into order, pick your colors, and hit publish. Your form gets its own page and a link you can share right away - no page building, no shortcode wrangling, no fighting your theme's CSS.
 
-The name says what it does: every response stays local, on your own site, under your own domain and branding. Nothing is sent to a third-party form service, which keeps you in control for GDPR purposes. And unlike heavyweight form plugins, there is nothing to configure before your first form is live.
+The name says what it does: every response stays local, on your own site, under your own domain and branding. Nothing is sent to a third-party form service, so you stay in control of your visitors' data. And there is nothing to set up before your first form is live - install, activate, and start building.
+
+If you have been collecting answers with a cloud form service such as Google Forms or Microsoft Forms, LocalForm covers the same ground - write your questions, share a link, read the results back as a summary - except the form lives on your own domain and the answers never leave your site.
+
+= What you can build =
+
+* **Surveys and feedback forms.** Ask your questions and read the results back as a summary with counts and charts, right in the admin.
+* **Sign-ups and intake forms.** Collect the details you need and get an email every time someone submits.
+* **Event registrations.** Set the event date, time, location, organizer and price, cap the number of registrations, open and close the form on a schedule, and send every registrant a confirmation email.
 
 = Why LocalForm? =
 
-* **Simple.** A distraction-free builder: add questions, drag to reorder, pick your colors, publish.
-* **Share a link.** Every form gets its own fullscreen page with a configurable URL - or embed it anywhere with a shortcode or block.
-* **Your data stays yours.** Responses live in your WordPress database, exportable as XLSX - or stored nowhere at all with webhook-only mode.
-* **Built for automation.** Signed webhooks (HMAC-SHA256) with retries and a delivery log connect responses to your own backend or any automation tool.
-* **No external requests.** Fonts are bundled with the plugin and served from your own domain. LocalForm never calls home.
-
-LocalForm works great for surveys, feedback and intake forms, sign-ups, and especially **event registrations**: set a maximum number of registrations, open/close date-times, an event date, time, location, organizer and price, and send registrants a confirmation email.
-
-= Fully functional, no locked features =
-
-Every feature described here is included and fully functional. There is no license key, no trial period, no usage quota, and nothing is disabled until you pay.
-
-A separate premium add-on plugin, LocalForm Pro, is distributed by the author outside WordPress.org and adds further features (conditional fields, file uploads, reusable field templates, global webhook fields, prefill from URL). It is a wholly separate plugin: none of its code ships in, or is required by, this one.
+* **Simple to use.** A distraction-free builder: add questions, drag to reorder, pick your colors, publish.
+* **Share a link.** Every form gets its own page with a URL you choose - or drop it into an existing page with a shortcode or block.
+* **Your data stays yours.** Responses are stored on your own site and can be downloaded as an Excel file whenever you like.
+* **No surprises.** No account, no license key, no trial period, and no limit on the number of forms or submissions.
+* **Nothing calls home.** No analytics, no telemetry, and fonts are served from your own domain - so building a form never sends your visitors anywhere else.
+* **Works with AI assistants.** Built-in MCP support lets an assistant like Claude build and edit your forms for you, on your own site - see below.
 
 = Features =
 
-* Visual drag-and-drop form builder in the WordPress admin.
-* Field types: text, email, phone, dropdown, single choice (radio), number, checkbox (multi-select), date, date range, rating, and textarea.
-* Auto-generated pages with configurable slugs, including nested paths.
-* Embed forms anywhere with the `[localform id="123"]` shortcode or the LocalForm Gutenberg block.
-* Share dialog in the builder: copy the form's link, copy the embed shortcode, and download a QR code generated on your own site.
-* Email notifications: notify the site admin on each registration and send registrants a customizable confirmation email with placeholder support.
-* Registration limits: maximum number of registrations, and open/close date-times with a configurable closed message.
-* Fullscreen frontend template independent of the active theme, with an optional per-form setting to use the active theme's page template instead.
-* AJAX submission with inline validation and a configurable success message.
-* Responses screen with a per-question summary: answer counts and bar charts for choice questions, min/average/max for numbers, per-day counts for dates, and the latest answers for open questions.
-* Submissions stored in custom database tables and viewable per form in the admin.
-* Export submissions as XLSX from the submissions screen.
-* Backup and restore: download every form, submission and setting as one JSON file, and restore it here or on another site.
-* Webhook-only mode: per-form option to skip saving submissions and send only to a webhook.
-* Webhooks: POST JSON to a configurable URL with HMAC-SHA256 signature and retry logic (max 3 attempts with exponential backoff).
-* Webhook log viewer with 30-day retention.
-* Event details: event date, time, location, organizer and payment price per form, shown on the form page and included in the webhook payload and confirmation emails.
-* Settings page for default webhook URL and secret key.
-* Built-in security: invisible honeypot field, IP-based rate limiting, and duplicate submission protection.
-* Phone number validation and improved server-side validation for all field types.
-* Seven bundled font families for the form's design, served from your own domain.
-* Fully translatable, with translations contributed through translate.wordpress.org.
+**Building forms**
+
+* Drag-and-drop builder in the WordPress admin - no code, no page builder needed.
+* Question types: text, long text, email, phone, number, dropdown, single choice, checkboxes, date, date range and rating.
+* Add section titles, text and images between questions to explain or break up a long form.
+* Choose the colors and the font; pick from seven bundled font families.
+* Organize your forms with tags and filter the forms list by them.
+
+**Sharing your form**
+
+* Every form gets its own page at a web address you choose.
+* Place a form inside an existing page or post with the `[localform id="123"]` shortcode or the LocalForm block.
+* Share dialog in the builder: copy the link, copy the embed code, or download a QR code for print and posters.
+* Forms are shown full-screen by default, or in your theme's normal page layout if you prefer.
+
+**Collecting responses**
+
+* Visitors get instant validation and a thank-you message you can write yourself, without the page reloading.
+* Get an email whenever someone submits, and send the person who submitted a confirmation email you can customize with their answers.
+* Cap the number of registrations and set an opening and closing date and time, with your own message shown when the form is full or closed.
+* Built-in spam protection: a hidden trap field, rate limiting and duplicate-submission checks.
+
+**Reading and keeping your results**
+
+* Browse every submission per form in the admin.
+* Summary view per question: counts and bar charts for choice questions, lowest/average/highest for numbers, per-day counts for dates, and the most recent answers for open questions.
+* Download all responses as an Excel (XLSX) file.
+* Back up every form, submission and setting to a single file, and restore it here or on another site.
+
+**Connecting to other tools**
+
+* Send each submission to a web address of your choice (a webhook), to plug LocalForm into your own system or an automation tool like Zapier, Make or Power Automate.
+* Requests are signed and retried automatically if the receiving end is down, with a log of the last 30 days so you can see what went out.
+* Optionally skip saving submissions entirely and only send them onward.
+
+**Building forms with an AI assistant (MCP)**
+
+LocalForm speaks MCP - the Model Context Protocol - so an AI assistant such as Claude can build your forms for you. Ask for "a registration form for the summer school on 12 and 13 August, with a student rate", and the form is created on your site, with its page, ready for you to review.
+
+* Three WordPress Abilities are registered - list forms, read a form, and create or update one - and become MCP tools as soon as the MCP Adapter plugin is installed.
+* It is your site doing the work. The assistant connects *to* WordPress; LocalForm sends nothing out, and no form or response is uploaded anywhere.
+* Everything goes through the same validation as the builder, so an assistant cannot save something you could not have built by hand, and reconfiguring a form never touches the responses already collected.
+* Sign in with an Application Password and the usual WordPress permissions apply: only an administrator can read or change a form.
+
+LocalForm is fully translatable, with translations contributed through translate.wordpress.org.
 
 == Installation ==
 
-1. Upload the plugin files to `/wp-content/plugins/localform/`, or install the plugin through the WordPress plugins screen directly.
+1. In your WordPress admin, go to Plugins > Add New, search for "LocalForm", and click Install Now. Or upload the plugin files to `/wp-content/plugins/localform/`.
 2. Activate the plugin through the 'Plugins' screen in WordPress.
-3. Go to 'Forms' in the admin menu to create your first form.
-4. Configure webhooks and default settings under 'Forms > Settings'.
+3. Go to 'Forms' in the admin menu and click 'Add form' to build your first one.
+4. Publish the form and use the Share button to copy its link.
 
 == Frequently Asked Questions ==
 
+= Do I need an account or a license key? =
+
+No. There is no sign-up, no license key and no trial. Install the plugin and everything described here works straight away, with no limit on the number of forms or submissions.
+
+= Can I use this instead of a cloud form service? =
+
+That is what it is built for. If you are used to Google Forms, Microsoft Forms or a similar service, you will recognise the way LocalForm works: add your questions, publish, share the link, and read the answers back as a summary. The differences are that the form sits on your own domain and carries your own branding, the responses are stored on your site rather than in someone else's account, and your visitors are not sent to a third-party page to answer. LocalForm is not affiliated with, or endorsed by, any of those services.
+
+= Where do my responses go? =
+
+They are saved on your own site, in your own WordPress database, and only you can see them. LocalForm does not send them to any form service, and there is no dashboard elsewhere holding a copy.
+
+= How do people find my form? =
+
+Every form gets its own page with a web address you choose - just share that link, by email, on social media, or as the QR code you can download from the Share button. You can also place the form inside a page or post you already have.
+
+= Can I put a form in an existing page? =
+
+Yes. Add the LocalForm block in the block editor, or paste the `[localform id="123"]` shortcode. The form's own page keeps working at the same time.
+
+= Do I get an email when someone fills in my form? =
+
+Yes. Each form can email you on every submission, and can also send the person who submitted a confirmation email. You can write that message yourself and drop their answers into it - for example the form title, the event date, or any question you asked.
+
+= Can I stop taking registrations after a certain number, or on a certain date? =
+
+Yes. Set a maximum number of registrations and/or an opening and closing date and time per form. Once the form is full or closed, visitors see a message you write instead of the form. The maximum requires responses to be saved in WordPress.
+
+= Will the form match my site's design? =
+
+You choose the colors and font for each form, and forms are shown on a clean full-screen page by default so nothing in your theme gets in the way. If you would rather the form sit in your theme's normal page layout, there is a per-form setting for that.
+
+= How do you stop spam submissions? =
+
+LocalForm uses a hidden trap field that real visitors never see, limits how often the same visitor can submit, and blocks accidental duplicate submissions. You can adjust all three under Forms > Settings > Security.
+
+= Can I get my responses into Excel? =
+
+Yes. The submissions screen for each form has a download button that gives you an XLSX file of every response.
+
+= Can I move my forms to another site? =
+
+Yes. Under Forms > Settings > Data, "Download backup" gives you a single file with every form, its submissions and your settings. Upload that file on any other site running LocalForm to bring everything across. If a form already exists there, you choose whether to keep it or replace it with the backed-up one - so restoring the same file twice never duplicates your responses. Webhook logs are not included in the backup.
+
+= What happens to my forms if I delete the plugin? =
+
+Deactivating LocalForm never touches your data. Deleting it removes everything by default - your forms, responses and settings. If you want them to survive, turn on "Keep my data when the plugin is deleted" under Forms > Settings > Data before you delete, or download a backup first.
+
+= Can I send submissions to another tool? =
+
+Yes. Enter a web address (a webhook) on the form, or as a site-wide default under Forms > Settings > Webhooks, and each submission is sent there as it comes in - handy for connecting to a CRM, a spreadsheet, or an automation tool. Requests are signed with a secret key so the receiving end can confirm they came from you, are retried if the other side is temporarily down, and the last 30 days of deliveries are logged so you can check what was sent. If you would rather not store responses in WordPress at all, you can switch a form to send them onward only.
+
+= Can an AI assistant build my forms? =
+
+Yes, and it is built in. LocalForm registers three WordPress Abilities - list forms, read a form, create or update a form - which become MCP tools once you install the [MCP Adapter](https://github.com/WordPress/mcp-adapter) plugin. Point an assistant such as Claude at your site with an Application Password and you can ask for a form in plain language; it is built here, on your own domain, with its page created for you. The assistant signs in with an administrator's Application Password, and everything it saves goes through the same validation as the builder - so it cannot create something you could not have built by hand. Reconfiguring a form never deletes the responses it has already collected.
+
+The premium add-on, LocalForm Pro, adds the other half of this: a "Build with AI" panel inside the WordPress admin that does the same thing without an outside assistant, using whichever AI provider your site is already connected to.
+
+= Does the AI support send my forms to an AI company? =
+
+Not by itself. The free plugin makes no outbound request of any kind - an MCP assistant connects *to* your site, the way your browser does, and the abilities only read and write your own database. Whatever you type into that assistant goes to whoever you are using it with, exactly as it does when you chat with it about anything else; that is between you and them, and LocalForm is not in the middle of it.
+
 = Does LocalForm send any data to an external service? =
 
-No. The plugin makes no outbound requests of its own: no analytics, no license checks, no telemetry, and no remotely hosted fonts or scripts. The only outbound request it can ever make is to the webhook URL you configure yourself, and only if you configure one.
+No. The plugin makes no outbound requests of its own: no analytics, no license checks, no telemetry, and no remotely hosted fonts or scripts. The only request it can ever make is to a webhook address you enter yourself.
 
-= Can I embed a form in an existing page? =
+= Where do the fonts come from? =
 
-Yes. Use the `[localform id="123"]` shortcode (or `[localform slug="my-event"]`), or add the LocalForm block in the block editor. The auto-generated form page keeps working alongside embeds.
-
-= Does LocalForm send confirmation emails? =
-
-Yes. Each form can email the site admin on every registration and send the registrant a confirmation email. The confirmation subject and message support placeholders such as `{form_title}`, `{event_date}`, and any field name in braces.
-
-= Can I limit the number of registrations? =
-
-Yes. Set a maximum number of registrations and/or an open and close date-time per form. When the form is full or closed, visitors see a configurable message instead of the form. The capacity limit requires "Save submissions in WordPress" to be enabled.
-
-= Can I use the active theme's page template instead of the fullscreen template? =
-
-Yes. Each form has a setting to use the active theme's page template instead of the built-in fullscreen template.
-
-= Does LocalForm save submissions when webhooks are enabled? =
-
-By default, yes. You can enable "Webhook-only mode" on a per-form basis to skip saving submissions and send data only to the webhook.
-
-= How are webhook requests signed? =
-
-Webhook payloads are signed with HMAC-SHA256 using the secret key configured in the form or default settings.
-
-= How does LocalForm protect against spam? =
-
-LocalForm includes an invisible honeypot field, IP-based rate limiting, and duplicate-submission protection. All three can be configured under Forms > Settings > Security.
-
-= What happens to my forms and submissions if I delete the plugin? =
-
-Deactivating LocalForm never touches your data. Deleting it removes everything by default: the forms, submissions and webhook log tables are dropped and the plugin's options are deleted. If you want that data to survive a delete, enable "Keep my data when the plugin is deleted" under Forms > Settings > Data before removing the plugin.
-
-= Can I back up my forms and move them to another site? =
-
-Yes. Forms > Settings > Data has a Backup & Restore card. "Download backup" gives you a single JSON file containing every form, its submissions and your plugin settings, and the restore form on the same screen reads that file back. Because forms are re-created through the normal validation path rather than by copying database rows, a backup restores onto a different site just as well as onto the one it came from. Webhook logs are not included.
-
-= What happens on restore if a form already exists? =
-
-Forms are matched on their slug. Forms in the file that do not exist on the site are always added; for ones that do, you choose whether to leave the existing form alone or replace it with the backed-up version. Replacing a form also replaces its submissions, so importing the same file twice never duplicates them.
-
-= Which fonts does the form builder use, and where do they come from? =
-
-Seven families (Inter, Roboto, Open Sans, Lato, Montserrat, Poppins and Nunito) are bundled with the plugin and served from your own site. They are not loaded from Google Fonts or any other CDN, so choosing one never discloses a visitor's IP address to a third party. All seven are licensed under the SIL Open Font License 1.1; the license text is included at `assets/fonts/OFL.txt`.
+The seven font families (Inter, Roboto, Open Sans, Lato, Montserrat, Poppins and Nunito) are included with the plugin and served from your own site, not from Google Fonts or any other network. Picking one never reveals a visitor's IP address to a third party. All seven are licensed under the SIL Open Font License 1.1; the license text is included at `assets/fonts/OFL.txt`.
 
 == External services ==
 
 This plugin does not connect to any external service on its own. It contains no analytics, telemetry, license checks or remotely hosted assets.
+
+The MCP support described above adds no outbound request either: it registers WordPress Abilities, which an AI client calls by connecting *to* this site over the REST API, authenticated as a WordPress user. The plugin never contacts an AI provider, and holds no API key for one.
 
 The one outbound request it can make is entirely under your control: if you enter a webhook URL on a form (or as the site-wide default under Forms > Settings > Webhooks), each submission is POSTed as JSON to that URL, signed with HMAC-SHA256. That destination is chosen and operated by you - the plugin has no default endpoint and sends nothing anywhere if no webhook URL is configured. The payload contains the submitted answers, the form title and slug, the event details you set on the form, and any custom fields you added. Consult the privacy policy and terms of the service you point the webhook at, since they are the party receiving the data.
 
