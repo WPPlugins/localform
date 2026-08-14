@@ -942,6 +942,24 @@
     var $bgPreview = $builder.find(".localform-design-bg-preview");
     var $bgRemove = $builder.find(".localform-remove-bg-image");
 
+    // Show whatever the hidden input holds: on the canvas, and as the preview
+    // thumbnail in the design panel. The input is the source of truth, so this
+    // serves the picker, the remove button and a form replaced underneath us.
+    function showBackgroundImage() {
+      var url = $bgInput.val() || "";
+
+      $bgPreview.toggle(!!url).find("img").attr("src", url);
+      $bgRemove.toggle(!!url);
+
+      if (!$canvas.length) {
+        return;
+      }
+
+      $canvas[0].style.backgroundImage = url ? "url(" + url + ")" : "";
+      $canvas[0].style.backgroundSize = url ? "cover" : "";
+      $canvas[0].style.backgroundPosition = url ? "center" : "";
+    }
+
     $builder.find(".localform-select-bg-image").on("click", function (e) {
       e.preventDefault();
       if (typeof wp === "undefined" || !wp.media) {
@@ -954,26 +972,15 @@
         library: { type: "image" },
       });
       frame.on("select", function () {
-        var attachment = frame.state().get("selection").first().toJSON();
-        var url = attachment.url;
-        $bgInput.val(url);
-        $bgPreview.find("img").attr("src", url);
-        $bgPreview.show();
-        $bgRemove.show();
-        $canvas[0].style.backgroundImage = "url(" + url + ")";
-        $canvas[0].style.backgroundSize = "cover";
-        $canvas[0].style.backgroundPosition = "center";
+        $bgInput.val(frame.state().get("selection").first().toJSON().url);
+        showBackgroundImage();
       });
       frame.open();
     });
 
     $bgRemove.on("click", function () {
       $bgInput.val("");
-      $bgPreview.hide().find("img").attr("src", "");
-      $bgRemove.hide();
-      $canvas[0].style.backgroundImage = "";
-      $canvas[0].style.backgroundSize = "";
-      $canvas[0].style.backgroundPosition = "";
+      showBackgroundImage();
     });
 
     // Live-preview: sync form color settings to the canvas CSS variables.
@@ -1034,9 +1041,8 @@
     var $statusInput = $builder.find("#localform_status_input");
     var $statusToggle = $builder.find("#localform-status-toggle");
 
-    $statusToggle.on("click", function () {
-      var current = $statusInput.val();
-      var next = current === "publish" ? "draft" : "publish";
+    function setStatus(status) {
+      var next = status === "publish" ? "publish" : "draft";
       $statusInput.val(next);
       $statusToggle
         .removeClass(
@@ -1050,6 +1056,10 @@
             ? localform_admin.strings.published || "Published"
             : localform_admin.strings.draft || "Draft",
         );
+    }
+
+    $statusToggle.on("click", function () {
+      setStatus($statusInput.val() === "publish" ? "draft" : "publish");
     });
 
     // Share panel: the form's link, its QR code and the embed shortcode.
@@ -1153,15 +1163,15 @@
     // Custom fields (webhook metadata) add/remove.
     var $customFieldsList = $builder.find(".localform-custom-fields-list");
     if ($customFieldsList.length) {
-      function bindCustomFieldRow($row) {
-        $row.find(".localform-remove-custom-field").on("click", function () {
-          $row.remove();
-        });
-      }
-
-      $customFieldsList.find(".localform-custom-field-row").each(function () {
-        bindCustomFieldRow($(this));
-      });
+      // Delegated, so rows rendered by PHP, added here, or swapped in by a
+      // later render all behave the same without being bound one by one.
+      $customFieldsList.on(
+        "click",
+        ".localform-remove-custom-field",
+        function () {
+          $(this).closest(".localform-custom-field-row").remove();
+        },
+      );
 
       $builder.find(".localform-add-custom-field").on("click", function () {
         var $row = $(
@@ -1176,7 +1186,6 @@
             "</div>",
         );
         $customFieldsList.append($row);
-        bindCustomFieldRow($row);
         $row.find("input").first().focus();
       });
     }
@@ -1187,11 +1196,10 @@
       var $tagsList = $tagsField.find(".localform-tags-list");
       var $tagsInput = $tagsField.find(".localform-tags-input");
 
-      function bindTagRemove($pill) {
-        $pill.find(".localform-tag-remove").on("click", function () {
-          $pill.remove();
-        });
-      }
+      // Delegated: pills come from PHP, from typing, or from a later render.
+      $tagsList.on("click", ".localform-tag-remove", function () {
+        $(this).closest(".localform-tag-pill").remove();
+      });
 
       function tagExists(tag) {
         var exists = false;
@@ -1208,7 +1216,7 @@
         if (!tag || tagExists(tag)) {
           return;
         }
-        var $pill = $(
+        $tagsList.append(
           '<span class="localform-tag-pill">' +
             escapeHtml(tag) +
             '<button type="button" class="localform-tag-remove" aria-label="' +
@@ -1219,13 +1227,7 @@
             '">' +
             "</span>",
         );
-        bindTagRemove($pill);
-        $tagsList.append($pill);
       }
-
-      $tagsList.find(".localform-tag-pill").each(function () {
-        bindTagRemove($(this));
-      });
 
       $tagsInput.on("keydown", function (e) {
         if (e.key === "Enter" || e.key === ",") {
@@ -1244,5 +1246,238 @@
         }
       });
     }
+
+    // ------------------------------------------------------------------
+    // Applying a form that changed underneath the builder
+    //
+    // Something outside this screen can write to the form being edited -
+    // Pro's assistant does. Rather than reload, that add-on renders the
+    // builder again server-side and hands the markup here, and the open
+    // builder catches up in place: questions swapped and rebound, every
+    // other control set to what the server now says, live previews and
+    // add-on panels refreshed. Nothing about a form is described twice -
+    // the incoming markup is the same PHP that drew this screen.
+    // ------------------------------------------------------------------
+
+    function controlValue(control) {
+      if (control.type === "checkbox" || control.type === "radio") {
+        return control.checked ? control.value || "1" : "";
+      }
+      return control.value;
+    }
+
+    // Named controls under a node, as name -> value. Repeated names (a
+    // field's options, tags) join into one value, so a list that gained or
+    // lost an entry reads as a change.
+    function controlValues(node) {
+      var values = {};
+
+      $(node)
+        .find("[name]")
+        .each(function () {
+          var value = controlValue(this);
+          values[this.name] = Object.prototype.hasOwnProperty.call(
+            values,
+            this.name,
+          )
+            ? values[this.name] + " " + value
+            : value;
+        });
+
+      return values;
+    }
+
+    // Whether the incoming card says anything different from the one on
+    // screen. Only names the incoming card carries are compared, so the
+    // panels add-ons append to a card (conditions, prefill) never count as
+    // a change - they are not in the server's markup to begin with.
+    function cardChanged($live, freshCard) {
+      if (!$live.length) {
+        return true;
+      }
+
+      var live = controlValues($live);
+      var fresh = controlValues(freshCard);
+
+      return Object.keys(fresh).some(function (name) {
+        return fresh[name] !== live[name];
+      });
+    }
+
+    function replaceFields(freshList) {
+      var changed = [];
+
+      $fieldList.find(".localform-field-card").removeClass("is-updated");
+
+      var cards = Array.prototype.map.call(
+        freshList.querySelectorAll(".localform-field-card"),
+        function (freshCard) {
+          var id = freshCard.getAttribute("data-field-id");
+          return {
+            node: freshCard,
+            changed: cardChanged(
+              $fieldList.find('.localform-field-card[data-field-id="' + id + '"]'),
+              freshCard,
+            ),
+          };
+        },
+      );
+
+      $fieldList.empty();
+
+      // One at a time: add-ons watch this list for added cards to hang
+      // their own controls off, and a card has to arrive as its own node
+      // for that to fire.
+      cards.forEach(function (card) {
+        var $card = $(document.importNode(card.node, true));
+        $fieldList.append($card);
+        bindFieldCard($card);
+
+        if (card.changed) {
+          $card.addClass("is-updated");
+          changed.push($card);
+        }
+      });
+
+      if ($fieldList.sortable) {
+        $fieldList.sortable("refresh");
+      }
+
+      return changed;
+    }
+
+    // Containers whose rows come from PHP and whose handlers are delegated,
+    // so their contents can be swapped wholesale. An add-on that renders a
+    // repeater into the builder adds its own selector to this list.
+    var liveRegions = [".localform-tags-list", ".localform-custom-fields-list"];
+
+    function replaceRegions($fresh) {
+      liveRegions.forEach(function (selector) {
+        var $freshRegion = $fresh.find(selector);
+        var $liveRegion = $builder.find(selector);
+
+        if ($freshRegion.length && $liveRegion.length) {
+          $liveRegion.html($freshRegion.html());
+        }
+      });
+    }
+
+    // Everything else the form posts: matched by name, or by id for the few
+    // controls that carry no name (the top-bar title mirror). Whatever sits
+    // inside the questions or a replaced repeater is skipped - it arrived
+    // with the markup - and so is a name that is not unique, which could not
+    // be matched up with confidence anyway.
+    function syncControls($fresh) {
+      var replaced = [".localform-fields-list"].concat(liveRegions).join(",");
+
+      $fresh.find("input, select, textarea").each(function () {
+        var fresh = this;
+
+        if ($(fresh).closest(replaced).length) {
+          return;
+        }
+
+        var $live = fresh.name
+          ? $builder.find('[name="' + fresh.name + '"]')
+          : fresh.id
+            ? $builder.find("#" + fresh.id)
+            : $();
+
+        if ($live.length !== 1) {
+          return;
+        }
+
+        if (fresh.type === "checkbox" || fresh.type === "radio") {
+          if ($live[0].checked === fresh.checked) {
+            return;
+          }
+          $live[0].checked = fresh.checked;
+        } else {
+          if ($live.val() === fresh.value) {
+            return;
+          }
+          $live.val(fresh.value);
+        }
+
+        // Change only, never input: the live previews listen for it, while
+        // the auto-slug and auto-field-name listen for input and would
+        // derive over the values the server has just given us.
+        $live.trigger("change");
+      });
+    }
+
+    function apply(html) {
+      var $fresh = $(
+        new DOMParser().parseFromString(html, "text/html").body,
+      ).find(".localform-edit-page form");
+
+      if (!$fresh.length) {
+        return null;
+      }
+
+      var freshList = $fresh.find(".localform-fields-list")[0];
+      var changed = freshList ? replaceFields(freshList) : [];
+
+      replaceRegions($fresh);
+      syncControls($fresh);
+      setStatus($statusInput.val());
+      showBackgroundImage();
+
+      if (changed.length && changed[0][0].scrollIntoView) {
+        changed[0][0].scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+
+      $(document).trigger("localform:builder-applied");
+
+      return changed.length;
+    }
+
+    // Shut while something else is writing the form on screen.
+    //
+    // What apply() brings in is what was saved, so an edit made while a save
+    // is on its way in is replaced without being asked about - and silently,
+    // which is the part worth preventing. Nothing here can be typed into for
+    // as long as it cannot be trusted to survive.
+    //
+    // inert rather than disabled controls: a disabled control posts no value,
+    // so a save taken the moment the lock came off would drop half the form.
+    // inert also takes the keyboard out of the builder, which a veil over the
+    // top of it does not.
+    var $lock = null;
+
+    function lock(on, label) {
+      var $form = $builder.find("form").first();
+
+      if (!on) {
+        if ($lock) {
+          $lock.remove();
+          $lock = null;
+        }
+
+        $form.removeAttr("inert").removeAttr("aria-busy");
+        return;
+      }
+
+      if (!$lock) {
+        $lock = $(
+          '<div class="localform-builder-lock" aria-hidden="true">' +
+            '<p class="localform-builder-lock-note"></p>' +
+            "</div>",
+        );
+        $builder.append($lock);
+        $form.attr({ inert: "", "aria-busy": "true" });
+      }
+
+      $lock.find(".localform-builder-lock-note").text(label || "");
+    }
+
+    // The builder's own handle, for an add-on that changes the form this
+    // screen is editing. See docs/hooks.md.
+    window.localformBuilder = {
+      apply: apply,
+      lock: lock,
+      regions: liveRegions,
+      setStatus: setStatus,
+    };
   });
 })(jQuery);

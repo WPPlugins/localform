@@ -272,7 +272,28 @@ class Admin {
 
 	public static function render_edit_page(): void {
 		$form_id = isset( $_GET['form_id'] ) ? (int) $_GET['form_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing, no state change.
-		$form    = $form_id ? Form::get( $form_id ) : null;
+
+		self::render_builder( $form_id );
+	}
+
+	/**
+	 * The builder itself, for one form.
+	 *
+	 * Split out from the screen callback so the same markup can be produced
+	 * again for a form that has changed underneath an open builder - an add-on
+	 * that writes to a form while it is being edited can render it and hand the
+	 * result to `localformBuilder.apply()` in the browser, rather than reloading
+	 * the screen. Rendering it a second time is the only way to be sure the two
+	 * agree: anything that hooks the builder is rendered here too.
+	 *
+	 * @param int  $form_id           The form to build, or 0 for a new one.
+	 * @param bool $include_responses Whether to render the Responses tabpanel.
+	 *                                Off when re-rendering for an open builder:
+	 *                                the summary is a per-form aggregate query
+	 *                                and nothing about it can have changed.
+	 */
+	public static function render_builder( int $form_id, bool $include_responses = true ): void {
+		$form = $form_id ? Form::get( $form_id ) : null;
 		// Whether a saved form exists to show a Responses tab for; computed
 		// once so PHPStan doesn't need to re-derive nullability at each use.
 		$has_saved_form = null !== $form;
@@ -572,7 +593,11 @@ class Admin {
 						</div>
 					</div>
 
-					<?php self::render_responses_tab( $form, $form_id ); ?>
+					<?php
+				if ( $include_responses ) {
+					self::render_responses_tab( $form, $form_id );
+				}
+				?>
 
 					<!-- Settings tab -->
 					<div class="localform-builder-tabpanel" data-tabpanel="settings" hidden>

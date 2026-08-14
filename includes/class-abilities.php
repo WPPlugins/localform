@@ -200,6 +200,16 @@ class Abilities {
 			}
 		}
 
+		// `payment_price` is a decimal(10,2) column, and wpdb hands every column
+		// back as a string - so left alone the schema's `number` goes out as
+		// "25.00". A consumer that infers types from what it receives then reads
+		// the price as text, or as a whole 25 once it coerces, and a rate with
+		// cents (6.23) either breaks it or is rounded. Cast it to the float the
+		// schema promises; Pro's own rates are already floats.
+		if ( isset( $entry['payment_price'] ) ) {
+			$entry['payment_price'] = (float) $entry['payment_price'];
+		}
+
 		// The same filter the export uses, so an add-on's per-form settings
 		// (event dates, event prices) come along without knowing about this.
 		return (array) apply_filters( 'localform_backup_form', $entry, $form );
@@ -358,7 +368,7 @@ class Abilities {
 				'event_organizer'     => [ 'type' => 'string' ],
 				'payment_price'       => [
 					'type'        => 'number',
-					'description' => __( 'Headline price for the event.', 'localform' ),
+					'description' => __( 'Headline price for the event. A decimal amount, not a whole number of currency units: 6.23 is as valid as 25, and is stored to two places.', 'localform' ),
 				],
 				'show_event_card'     => [ 'type' => 'boolean' ],
 			],

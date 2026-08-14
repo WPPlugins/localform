@@ -20,17 +20,77 @@
   --lf-shadow-field-active: 0 2px 14px rgba(98, 100, 167, 0.2);
 }
 
-/* Page wrapper */
+/* Page wrapper. Positioned so the lock below can cover it. */
 .localform-edit-page {
   background: var(--lf-bg);
   margin-left: -20px;
   padding: 0;
   min-height: calc(100vh - 32px);
   box-sizing: border-box;
+  position: relative;
 }
 
 .localform-edit-page .notice {
   margin: 16px 20px;
+}
+
+/* The builder, shut while something else writes the form it is showing -
+   localformBuilder.lock(). Over the sticky top bar as well as the canvas: a
+   save started mid-write is the edit that would be lost most expensively.
+   Translucent, because watching the change arrive is the whole reason for
+   applying it in place instead of reloading. */
+.localform-builder-lock {
+  position: absolute;
+  inset: 0;
+  z-index: 200; /* Over the top bar (100), under the admin bar (99999). */
+  background: rgba(118, 116, 114, 0.14);
+  cursor: progress;
+}
+
+/* Sticky, so the reason stays on screen wherever the form is scrolled to.
+   The margin drops it into the gap between the top bar and the first card
+   rather than over the title; the offset then holds it just below the top bar
+   once the page scrolls under it. */
+.localform-builder-lock-note {
+  position: sticky;
+  top: 100px;
+  width: max-content;
+  max-width: 80%;
+  margin: 66px auto 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  box-shadow: var(--lf-shadow-card);
+  font-size: 13px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-builder-lock-note::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--lf-border);
+  border-top-color: var(--lf-primary);
+  border-radius: 50%;
+  animation: localform-builder-lock-spin 0.8s linear infinite;
+}
+
+@keyframes localform-builder-lock-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .localform-builder-lock-note::before {
+    animation: none;
+    border-color: var(--lf-primary);
+  }
 }
 
 /* Top bar: logo, title, Questions/Responses/Settings tabs, preview + save */
@@ -56,6 +116,20 @@
   gap: 8px;
 }
 
+/* The title is what gives when the bar runs out of room - the tabs and the
+   controls on the right are the things you cannot do without. Room runs out
+   on a small screen, and whenever something narrows the admin (Pro's
+   assistant docks a panel beside the builder). */
+.localform-top-bar-left {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.localform-builder-tabs,
+.localform-top-bar-right {
+  flex: none;
+}
+
 .localform-logo {
   display: flex;
   align-items: center;
@@ -70,7 +144,9 @@
   color: var(--lf-text);
   padding: 6px 8px;
   border-radius: 4px;
-  min-width: 200px;
+  width: 240px;
+  /* Shrinks with the bar, but never past the point of being a text field. */
+  min-width: 120px;
 }
 
 .localform-title-mirror:hover,
@@ -815,6 +891,32 @@
 .localform-builder-canvas .localform-field-card.is-active,
 .localform-builder-canvas .localform-field-card:focus-within {
   border-left-color: var(--lf-primary);
+}
+
+/* A question that just changed underneath the builder - something outside
+   this screen wrote to the form and it caught up in place. The mark fades
+   on its own: it says "this one moved", not "this one is selected". */
+.localform-field-card.is-updated {
+  animation: localform-field-updated 2.4s ease-out;
+}
+
+@keyframes localform-field-updated {
+  0%,
+  55% {
+    border-left-color: var(--lf-primary);
+    box-shadow: var(--lf-shadow-field-active);
+  }
+  100% {
+    border-left-color: transparent;
+    box-shadow: var(--lf-shadow-field);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .localform-field-card.is-updated {
+    animation: none;
+    border-left-color: var(--lf-primary);
+  }
 }
 
 /* Lift the card with an open dropdown above its sibling cards. */

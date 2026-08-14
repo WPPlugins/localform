@@ -94,6 +94,7 @@ class Submission_Handler {
 
 			$payload = [
 				'form_id'       => $form_id,
+				'form_title'    => (string) ( $form->title ?? '' ),
 				'submission_id' => $submission_id,
 				'timestamp'     => gmdate( 'c' ),
 			'event_date'      => $form->event_date ?: null,

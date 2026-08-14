@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name: LocalForm Form Builder for Surveys and Registrations
- * Description: Simple form builder for surveys, sign-ups, and event registrations: share a link, collect responses on your own site, and deliver them to any webhook.
- * Version: 2.0.0
+ * Plugin Name: LocalForm - Form Builder for Surveys, Sign-Ups & Event Registration
+ * Description: Self-hosted form builder for surveys, sign-ups and event registration - a Google Forms alternative that keeps every response on your own site, with webhooks to send it anywhere else.
+ * Version: 2.1.0
  * Requires at least: 6.9
  * Requires PHP: 8.1
  * Author: thexerox
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LOCALFORM_VERSION', '2.0.0' );
+define( 'LOCALFORM_VERSION', '2.1.0' );
 define( 'LOCALFORM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_FILE', __FILE__ );

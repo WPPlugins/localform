@@ -1,14 +1,14 @@
-=== LocalForm Form Builder for Surveys and Registrations ===
+=== LocalForm - Form Builder for Surveys, Sign-Ups & Event Registration ===
 Contributors: thexerox
-Tags: forms, surveys, form builder, webhooks, registration
+Tags: forms, surveys, form builder, event registration, gdpr
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Build a form for a survey, sign-up or event registration, share the link, and keep every response on your own site.
+Self-hosted form builder for surveys, sign-ups and event registration - a Google Forms alternative that keeps every response on your own site.
 
 == Description ==
 
@@ -69,6 +69,7 @@ If you have been collecting answers with a cloud form service such as Google For
 * Send each submission to a web address of your choice (a webhook), to plug LocalForm into your own system or an automation tool like Zapier, Make or Power Automate.
 * Requests are signed and retried automatically if the receiving end is down, with a log of the last 30 days so you can see what went out.
 * Optionally skip saving submissions entirely and only send them onward.
+* REST API for a form's field structure, for developers building a custom renderer or syncing form definitions into another system. Authenticated with WordPress Application Passwords.
 
 **Building forms with an AI assistant (MCP)**
 
@@ -98,9 +99,17 @@ No. There is no sign-up, no license key and no trial. Install the plugin and eve
 
 That is what it is built for. If you are used to Google Forms, Microsoft Forms or a similar service, you will recognise the way LocalForm works: add your questions, publish, share the link, and read the answers back as a summary. The differences are that the form sits on your own domain and carries your own branding, the responses are stored on your site rather than in someone else's account, and your visitors are not sent to a third-party page to answer. LocalForm is not affiliated with, or endorsed by, any of those services.
 
+= Can I build a poll or a quiz? =
+
+For a poll, yes - a single Single Choice or Checkbox question works well, and the Responses summary gives you counts and a bar chart per option without any extra setup. LocalForm does not do scored or graded quizzes (there is no "correct answer" or points system); if that is what you need, it is the one thing to look elsewhere for.
+
 = Where do my responses go? =
 
 They are saved on your own site, in your own WordPress database, and only you can see them. LocalForm does not send them to any form service, and there is no dashboard elsewhere holding a copy.
+
+= Does LocalForm help with GDPR? =
+
+Keeping responses on your own server, under your own hosting agreement, is a real advantage for data residency and minimisation compared with routing them through a third-party form service. That said, LocalForm cannot certify your site as "GDPR compliant" by itself - that still depends on things you configure yourself, such as what you ask for, how long you keep it (see "Keep my data when the plugin is deleted" under Settings > Data), your own privacy policy, and any consent you need before collecting personal data. There is no telemetry or third-party call for a submission to leak through in the first place.
 
 = How do people find my form? =
 
@@ -176,6 +185,19 @@ The one outbound request it can make is entirely under your control: if you ente
 4. Webhook log viewer.
 
 == Changelog ==
+
+= 2.0.0 =
+* The MCP abilities now also describe LocalForm Pro's per-form settings (multiple event dates and multiple event prices) when Pro is active, so an AI assistant can set those too.
+* Minimum requirements raised to WordPress 6.9 and PHP 8.1.
+
+= 1.12.0 =
+* First release on the WordPress.org plugin directory.
+
+= 1.11.0 =
+* Share dialog added to the form builder: copy the link, copy the embed code, or download a QR code for the form.
+
+= 1.10.0 =
+* MCP support added: three WordPress Abilities (list, read, create/update a form) that an AI assistant can call once the MCP Adapter plugin is installed.
 
 = 1.4.0 =
 * Renamed the plugin to LocalForm. Existing forms, submissions, webhook logs and settings are migrated automatically on upgrade.
