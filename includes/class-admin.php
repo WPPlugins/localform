@@ -330,6 +330,9 @@ class Admin {
 		$registration_closes = $form && ! empty( $form->registration_closes ) ? str_replace( ' ', 'T', substr( $form->registration_closes, 0, 16 ) ) : '';
 		// New forms default to notifying the admin; existing forms keep their saved settings.
 		$notifications = $form ? (array) ( $form->notifications ?? [] ) : [ 'admin_enabled' => true ];
+		// Light mode hides the delivery details; a form without its own choice
+		// follows the site-wide default.
+		$light_mode    = Form::is_light_mode( $form );
 
 		if ( $form && $form->page_id ) {
 			$page_url = get_permalink( $form->page_id );
@@ -601,7 +604,7 @@ class Admin {
 
 					<!-- Settings tab -->
 					<div class="localform-builder-tabpanel" data-tabpanel="settings" hidden>
-						<div class="localform-builder-settings">
+						<div class="localform-builder-settings<?php echo $light_mode ? ' is-light-mode' : ''; ?>">
 							<div class="localform-builder-settings-inner">
 						<div class="localform-settings-card" id="localform-section-general">
 						<h3><?php esc_html_e( 'General', 'localform' ); ?></h3>
@@ -638,11 +641,11 @@ class Admin {
 								<label for="localform_success_message"><?php esc_html_e( 'Success message', 'localform' ); ?></label>
 								<textarea name="success_message" id="localform_success_message" rows="3" placeholder="<?php esc_attr_e( 'Message shown after successful submission', 'localform' ); ?>"><?php echo esc_textarea( $success_message ); ?></textarea>
 							</p>
-							<p>
+							<p class="localform-advanced-setting">
 								<label for="localform_webhook_url"><?php esc_html_e( 'Webhook URL', 'localform' ); ?></label>
 								<input type="url" name="webhook_url" id="localform_webhook_url" value="<?php echo esc_attr( $webhook_url ); ?>">
 							</p>
-							<p>
+							<p class="localform-advanced-setting">
 								<label for="localform_redirect_url"><?php esc_html_e( 'Redirect URL', 'localform' ); ?></label>
 								<input type="url" name="redirect_url" id="localform_redirect_url" value="<?php echo esc_attr( $form->redirect_url ?? '' ); ?>">
 								<span class="description"><?php esc_html_e( 'Redirect to this URL after a successful submission. Overrides any redirect returned by the webhook.', 'localform' ); ?></span>
@@ -667,6 +670,15 @@ class Admin {
 								<?php esc_html_e( 'Show event card on form page', 'localform' ); ?>
 							</label>
 							<span class="description"><?php esc_html_e( 'Display the event details card above the form. Uncheck to hide it.', 'localform' ); ?></span>
+						</p>
+						<p>
+							<?php // Always posted, so a saved form keeps its own choice instead of falling back to the global default. ?>
+							<input type="hidden" name="light_mode" value="0">
+							<label class="localform-toggle" for="localform_light_mode">
+								<input type="checkbox" class="localform-switch-input" id="localform_light_mode" name="light_mode" value="1" <?php checked( $light_mode ); ?>>
+								<?php esc_html_e( 'Light mode', 'localform' ); ?>
+							</label>
+							<span class="description"><?php esc_html_e( 'Hides the webhook URL, the redirect URL and the custom fields for this form. Nothing is cleared - hidden settings keep working. The default for new forms is set under LocalForm → Settings → General.', 'localform' ); ?></span>
 						</p>
 						</div>
 						</div>
@@ -698,6 +710,17 @@ class Admin {
 						</div>
 						</div>
 
+						<?php if ( ! Settings::emails_enabled() ) : ?>
+						<div class="localform-settings-card" id="localform-section-notifications">
+						<h3><?php esc_html_e( 'Email Notifications', 'localform' ); ?></h3>
+						<div class="localform-form-settings">
+							<p class="description">
+								<?php esc_html_e( 'Notification emails are switched off for the whole site, so there is nothing to configure here.', 'localform' ); ?>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-settings&section=email' ) ); ?>"><?php esc_html_e( 'Turn them back on under Settings - Email.', 'localform' ); ?></a>
+							</p>
+						</div>
+						</div>
+						<?php else : ?>
 						<div class="localform-settings-card" id="localform-section-notifications">
 						<h3><?php esc_html_e( 'Email Notifications', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
@@ -734,8 +757,10 @@ class Admin {
 							</p>
 						</div>
 						</div>
+						<?php endif; ?>
 
-						<div class="localform-settings-card" id="localform-section-custom-fields">
+						<?php // Hidden in light mode, never dropped: its inputs still post, so a form keeps its custom fields (and any Pro override written into them). ?>
+						<div class="localform-settings-card localform-advanced-setting" id="localform-section-custom-fields">
 						<h3><?php esc_html_e( 'Custom Fields', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<p class="description"><?php esc_html_e( 'These key-value pairs are sent to the webhook but are not shown in the form.', 'localform' ); ?></p>
@@ -1449,6 +1474,21 @@ class Admin {
 				</div>
 			</div>
 
+			<div class="localform-settings-card" id="localform-section-builder">
+				<h3><?php esc_html_e( 'Form Builder', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<p>
+						<?php // Paired hidden field: tells sanitize() the toggle was submitted, even unchecked. ?>
+						<input type="hidden" name="localform_settings[default_light_mode]" value="0">
+						<label class="localform-toggle" for="localform_default_light_mode">
+							<input type="checkbox" class="localform-switch-input" id="localform_default_light_mode" name="localform_settings[default_light_mode]" value="1" <?php checked( Settings::default_light_mode() ); ?>>
+							<?php esc_html_e( 'Light mode by default', 'localform' ); ?>
+						</label>
+						<span class="description"><?php esc_html_e( 'Hides the webhook URL, the redirect URL and the custom fields in the form editor, for every form that has not set its own preference. Each form can switch light mode on or off in its General settings.', 'localform' ); ?></span>
+					</p>
+				</div>
+			</div>
+
 			<?php submit_button(); ?>
 		</form>
 		<?php
@@ -1463,6 +1503,21 @@ class Admin {
 		<form method="post" action="options.php">
 			<?php settings_fields( 'localform_settings' ); ?>
 			<input type="hidden" name="localform_settings[_section]" value="email">
+
+			<div class="localform-settings-card" id="localform-section-email-notifications">
+				<h3><?php esc_html_e( 'Email Notifications', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<p>
+						<?php // Paired hidden field: tells sanitize() the toggle was submitted, even unchecked. ?>
+						<input type="hidden" name="localform_settings[emails_enabled]" value="0">
+						<label class="localform-toggle" for="localform_emails_enabled">
+							<input type="checkbox" class="localform-switch-input" id="localform_emails_enabled" name="localform_settings[emails_enabled]" value="1" <?php checked( Settings::emails_enabled() ); ?>>
+							<?php esc_html_e( 'Send notification emails', 'localform' ); ?>
+						</label>
+						<span class="description"><?php esc_html_e( 'Off means LocalForm sends no admin notifications and no registrant confirmations, for any form, and the Email Notifications panel is hidden in the form editor. Each form keeps its saved settings for when you switch this back on.', 'localform' ); ?></span>
+					</p>
+				</div>
+			</div>
 
 			<div class="localform-settings-card" id="localform-section-email-sender">
 				<h3><?php esc_html_e( 'Email Sender', 'localform' ); ?></h3>
@@ -1834,6 +1889,13 @@ class Admin {
 						</label>
 						<span class="description"><?php esc_html_e( 'Adds an invisible field to block most automated spam without affecting real users.', 'localform' ); ?></span>
 					</p>
+					<p>
+						<label class="localform-toggle" for="localform_enable_bot_token">
+							<input type="checkbox" class="localform-switch-input" id="localform_enable_bot_token" name="localform_settings[enable_bot_token]" value="1" <?php checked( ! empty( $settings['enable_bot_token'] ) ); ?>>
+							<?php esc_html_e( 'Require a browser check', 'localform' ); ?>
+						</label>
+						<span class="description"><?php esc_html_e( 'Rejects submissions that never loaded the form in a browser, or that arrive within a few seconds of it loading. Invisible to visitors - there is no puzzle to solve.', 'localform' ); ?></span>
+					</p>
 				</div>
 			</div>
 
@@ -2053,6 +2115,15 @@ class Admin {
 			}
 		}
 
+		// With email sending switched off site-wide the builder renders no
+		// Email Notifications panel, so the request carries no notifications at
+		// all - keep what the form already has instead of wiping it.
+		$notifications = isset( $post['notifications'] ) && is_array( $post['notifications'] ) ? $post['notifications'] : [];
+		if ( ! $notifications && $form_id && ! Settings::emails_enabled() ) {
+			$stored        = Form::get( $form_id );
+			$notifications = $stored ? (array) ( $stored->notifications ?? [] ) : [];
+		}
+
 		$data = [
 			'title'             => $post['title'] ?? '',
 			'description'       => $post['description'] ?? '',
@@ -2070,7 +2141,8 @@ class Admin {
 			'registration_opens'  => $post['registration_opens'] ?? '',
 			'registration_closes' => $post['registration_closes'] ?? '',
 			'closed_message'    => $post['closed_message'] ?? '',
-			'notifications'     => isset( $post['notifications'] ) && is_array( $post['notifications'] ) ? $post['notifications'] : [],
+			'notifications'     => $notifications,
+			'light_mode'        => ! empty( $post['light_mode'] ) ? 1 : 0,
 			'status'            => $post['status'] ?? 'publish',
 			'event_date'        => $post['event_date'] ?? '',
 			'event_time'        => $post['event_time'] ?? '',

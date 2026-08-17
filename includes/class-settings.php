@@ -89,6 +89,14 @@ class Settings {
 		);
 
 		add_settings_field(
+			'localform_enable_bot_token',
+			__( 'Bot Detection', 'localform' ),
+			[ self::class, 'render_enable_bot_token_field' ],
+			'localform-settings',
+			'localform_security_section'
+		);
+
+		add_settings_field(
 			'localform_rate_limit',
 			__( 'Rate Limiting', 'localform' ),
 			[ self::class, 'render_rate_limit_field' ],
@@ -169,6 +177,17 @@ class Settings {
 		<?php
 	}
 
+	public static function render_enable_bot_token_field(): void {
+		$settings = self::get_settings();
+		?>
+		<label for="localform_enable_bot_token">
+			<input type="checkbox" id="localform_enable_bot_token" name="localform_settings[enable_bot_token]" value="1" <?php checked( ! empty( $settings['enable_bot_token'] ) ); ?>>
+			<?php esc_html_e( 'Require a browser check before accepting a submission', 'localform' ); ?>
+		</label>
+		<p class="description"><?php esc_html_e( 'Rejects submissions that did not load the form in a browser, or that were sent within a few seconds of it loading. Invisible to visitors.', 'localform' ); ?></p>
+		<?php
+	}
+
 	public static function render_rate_limit_field(): void {
 		$settings = self::get_settings();
 		?>
@@ -245,6 +264,7 @@ class Settings {
 
 		if ( $section === 'security' ) {
 			$existing['enable_honeypot']         = ! empty( $input['enable_honeypot'] ) ? 1 : 0;
+			$existing['enable_bot_token']        = ! empty( $input['enable_bot_token'] ) ? 1 : 0;
 			$existing['rate_limit_enabled']      = ! empty( $input['rate_limit_enabled'] ) ? 1 : 0;
 			$existing['rate_limit_max_attempts'] = isset( $input['rate_limit_max_attempts'] ) ? max( 1, (int) $input['rate_limit_max_attempts'] ) : 10;
 			$existing['rate_limit_window']       = isset( $input['rate_limit_window'] ) ? max( 60, (int) $input['rate_limit_window'] ) : 3600;
@@ -257,10 +277,21 @@ class Settings {
 			$existing['submit_label']            = sanitize_text_field( $input['submit_label'] ?? '' );
 			$existing['default_success_message'] = wp_kses_post( $input['default_success_message'] ?? '' );
 			$existing['currency']                = sanitize_text_field( $input['currency'] ?? '' );
+			// Paired with a hidden "0" field, so an absent key means the caller
+			// never submitted the toggle - leave the stored value alone.
+			if ( isset( $input['default_light_mode'] ) ) {
+				$existing['default_light_mode'] = ! empty( $input['default_light_mode'] ) ? 1 : 0;
+			}
 			return $existing;
 		}
 
 		if ( $section === 'email' ) {
+			// The toggle is paired with a hidden "0" field, so an absent key means
+			// the caller never submitted it (an older backup, say) - leave the
+			// stored value alone rather than switching every email off.
+			if ( isset( $input['emails_enabled'] ) ) {
+				$existing['emails_enabled'] = ! empty( $input['emails_enabled'] ) ? 1 : 0;
+			}
 			$existing['email_from_name']    = sanitize_text_field( $input['email_from_name'] ?? '' );
 			$from = $input['email_from_address'] ?? '';
 			$existing['email_from_address'] = ( '' !== $from && is_email( $from ) ) ? sanitize_email( $from ) : '';
@@ -296,6 +327,7 @@ class Settings {
 		}
 
 		$output['enable_honeypot']         = ! empty( $input['enable_honeypot'] ) ? 1 : 0;
+		$output['enable_bot_token']        = ! empty( $input['enable_bot_token'] ) ? 1 : 0;
 		$output['rate_limit_enabled']      = ! empty( $input['rate_limit_enabled'] ) ? 1 : 0;
 		$output['rate_limit_max_attempts'] = isset( $input['rate_limit_max_attempts'] ) ? max( 1, (int) $input['rate_limit_max_attempts'] ) : 10;
 		$output['rate_limit_window']       = isset( $input['rate_limit_window'] ) ? max( 60, (int) $input['rate_limit_window'] ) : 3600;
@@ -401,6 +433,28 @@ class Settings {
 		$settings = self::get_settings();
 		$msg      = $settings['default_success_message'] ?? '';
 		return $msg !== '' ? $msg : __( 'Thank you for your registration.', 'localform' );
+	}
+
+	/**
+	 * The light-mode state a form falls back to while it has made no choice of
+	 * its own: on means the builder hides the webhook URL, the redirect URL and
+	 * the custom fields. Off - the full settings - keeps the historical layout.
+	 */
+	public static function default_light_mode(): bool {
+		$settings = self::get_settings();
+		return ! empty( $settings['default_light_mode'] );
+	}
+
+	/**
+	 * Whether LocalForm sends notification emails at all.
+	 *
+	 * Off means no admin notification and no registrant confirmation is sent for
+	 * any form, and the builder stops offering the per-form panel. Defaults to
+	 * true so sites that never touch the setting keep sending.
+	 */
+	public static function emails_enabled(): bool {
+		$settings = self::get_settings();
+		return ! isset( $settings['emails_enabled'] ) || ! empty( $settings['emails_enabled'] );
 	}
 
 	public static function get_email_from_name(): string {

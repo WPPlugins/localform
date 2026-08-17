@@ -2,11 +2,25 @@
 namespace LocalForm;
 
 /**
- * Security utilities: honeypot, rate limiting, and duplicate submission prevention.
+ * Security utilities: honeypot, bot tokens, rate limiting, and duplicate
+ * submission prevention.
  */
 class Security {
 
+	/**
+	 * Honeypot field name used before 2.2.0, when it was a compile-time
+	 * constant and therefore identical on every LocalForm install.
+	 *
+	 * Still accepted by verify_honeypot() so a page cached before the upgrade
+	 * keeps working; new markup uses honeypot_field_name() instead.
+	 */
 	public const HONEYPOT_NAME = 'localform_website';
+
+	/** Name of the hidden field carrying the signed submission token. */
+	public const TOKEN_FIELD = 'localform_token';
+
+	/** Salt scheme for every HMAC in this class. */
+	private const SALT_SCHEME = 'localform_spam';
 
 	public static function init(): void {
 		add_filter( 'localform_default_settings', [ self::class, 'default_settings' ] );
@@ -23,6 +37,7 @@ class Security {
 			$settings,
 			[
 				'enable_honeypot'          => 1,
+				'enable_bot_token'         => 1,
 				'rate_limit_enabled'       => 1,
 				'rate_limit_max_attempts'  => 10,
 				'rate_limit_window'        => 3600,
@@ -103,11 +118,49 @@ class Security {
 	}
 
 	/**
+	 * Prefix shared by every honeypot field this site renders.
+	 *
+	 * Derived from the site's salts, so it is stable here (verify_honeypot()
+	 * finds the field by prefix, without needing to know which name was
+	 * rendered) but differs between installs - a spam bot cannot carry a
+	 * "skip the field called X" rule from one LocalForm site to the next, the
+	 * way it could when the name was a constant.
+	 *
+	 * @return string Field-name prefix, including its trailing underscore.
+	 */
+	public static function honeypot_prefix(): string {
+		return 'lf_' . substr( hash_hmac( 'sha256', 'honeypot-prefix', wp_salt( self::SALT_SCHEME ) ), 0, 10 ) . '_';
+	}
+
+	/**
+	 * The honeypot field name to render for a form right now.
+	 *
+	 * The suffix rotates daily and is scoped to the form, so a name harvested
+	 * from one form goes stale rather than unlocking the whole site. Rotation
+	 * is safe under a full-page cache because verification matches on the
+	 * prefix alone - a page cached last week still submits a field we
+	 * recognise.
+	 *
+	 * @param int $form_id Form the field is being rendered for.
+	 * @return string Field name.
+	 */
+	public static function honeypot_field_name( int $form_id ): string {
+		$window = (int) floor( time() / DAY_IN_SECONDS );
+
+		return self::honeypot_prefix() . substr(
+			hash_hmac( 'sha256', 'honeypot-field|' . $form_id . '|' . $window, wp_salt( self::SALT_SCHEME ) ),
+			0,
+			10
+		);
+	}
+
+	/**
 	 * Render a hidden honeypot field.
 	 *
+	 * @param int $form_id Form the field belongs to.
 	 * @return string HTML markup.
 	 */
-	public static function render_honeypot(): string {
+	public static function render_honeypot( int $form_id = 0 ): string {
 		if ( ! self::is_honeypot_enabled() ) {
 			return '';
 		}
@@ -117,13 +170,24 @@ class Security {
 			'<label for="%1$s">%2$s</label>' .
 			'<input type="text" name="%1$s" id="%1$s" value="" tabindex="-1" autocomplete="off">' .
 			'</div>',
-			esc_attr( self::HONEYPOT_NAME ),
-			esc_html__( 'Do not fill in this field', 'localform' )
+			esc_attr( self::honeypot_field_name( $form_id ) ),
+			/*
+			 * A plausible label, not an instruction: the old "Do not fill in
+			 * this field" told any bot reading the markup exactly which field
+			 * to leave alone. Sighted and screen-reader users never meet it -
+			 * the wrapper is aria-hidden and positioned off-canvas, and the
+			 * input is out of the tab order.
+			 */
+			esc_html__( 'Website', 'localform' )
 		);
 	}
 
 	/**
-	 * Verify the honeypot field is empty.
+	 * Verify no honeypot field was filled in.
+	 *
+	 * Matches on the field-name prefix rather than an exact name, so a form
+	 * rendered under a previous day's name - or served from a page cache
+	 * predating the upgrade to rotating names - is still checked.
 	 *
 	 * @return bool True if clean, false if a bot filled it.
 	 */
@@ -132,10 +196,166 @@ class Security {
 			return true;
 		}
 
+		$prefix = self::honeypot_prefix();
+
 		// Nonce verification happens in Submission_Handler before this runs.
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing
-		$value = isset( $_POST[ self::HONEYPOT_NAME ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::HONEYPOT_NAME ] ) ) : '';
-		return '' === trim( $value );
+		foreach ( (array) $_POST as $key => $value ) {
+			$key = (string) $key;
+
+			if ( ! str_starts_with( $key, $prefix ) && self::HONEYPOT_NAME !== $key ) {
+				continue;
+			}
+
+			// Arrays are never something core renders here; treat one as a fill.
+			if ( is_array( $value ) ) {
+				return false;
+			}
+
+			if ( '' !== trim( sanitize_text_field( wp_unslash( $value ) ) ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether submissions must carry a valid token issued by issue_token().
+	 */
+	public static function is_bot_token_enabled(): bool {
+		$settings = Settings::get_settings();
+		return ! empty( $settings['enable_bot_token'] );
+	}
+
+	/**
+	 * Issue a signed submission token for a form.
+	 *
+	 * The token is handed out over AJAX when the form's JavaScript starts up,
+	 * never printed into the form markup. That buys three things at once:
+	 *
+	 * - it proves the client ran JavaScript, which the submission endpoint
+	 *   already requires anyway, so it costs no real visitor anything;
+	 * - the issue time is signed by the server, so the fill-time check below
+	 *   cannot be forged the way a client-supplied timestamp can;
+	 * - nothing time-sensitive ends up in the HTML, so a full-page cache
+	 *   cannot serve a stale token to every visitor for a week.
+	 *
+	 * Stateless by design - there is no server-side store to verify against,
+	 * which keeps a busy form page off the options table.
+	 *
+	 * @param int $form_id Form the token is valid for.
+	 * @return string Token in the form `<issued_at>.<signature>`.
+	 */
+	public static function issue_token( int $form_id ): string {
+		$issued_at = time();
+
+		return $issued_at . '.' . self::token_signature( $form_id, $issued_at );
+	}
+
+	/**
+	 * Verify a submission token.
+	 *
+	 * @param int    $form_id Form the submission targets.
+	 * @param string $token   Token as submitted.
+	 * @return string Empty string when valid, otherwise one of the failure
+	 *                codes 'missing', 'invalid', 'too_fast' or 'expired'.
+	 */
+	public static function verify_token( int $form_id, string $token ): string {
+		if ( ! self::is_bot_token_enabled() ) {
+			return '';
+		}
+
+		if ( '' === trim( $token ) ) {
+			// A site upgrading into this feature may still be serving cached
+			// pages whose JavaScript predates it and never asks for a token.
+			// Those submissions are let through until the caches cycle.
+			return self::in_token_grace_period() ? '' : 'missing';
+		}
+
+		$parts = explode( '.', $token, 2 );
+		if ( count( $parts ) !== 2 || ! ctype_digit( $parts[0] ) ) {
+			return 'invalid';
+		}
+
+		$issued_at = (int) $parts[0];
+		if ( ! hash_equals( self::token_signature( $form_id, $issued_at ), $parts[1] ) ) {
+			return 'invalid';
+		}
+
+		$elapsed = time() - $issued_at;
+
+		// Clock skew, or a token minted in the future: not something a real
+		// browser produces.
+		if ( $elapsed < 0 ) {
+			return 'invalid';
+		}
+
+		if ( $elapsed > self::token_max_age() ) {
+			return 'expired';
+		}
+
+		if ( $elapsed < self::min_fill_seconds() ) {
+			return 'too_fast';
+		}
+
+		return '';
+	}
+
+	/**
+	 * Shortest time a real visitor could plausibly take between the form
+	 * loading and submitting it. Scripts routinely post in well under a
+	 * second; people do not.
+	 */
+	public static function min_fill_seconds(): int {
+		/**
+		 * Filters the minimum seconds between a form loading and being submitted.
+		 *
+		 * Submissions faster than this are rejected as automated. Raise it on a
+		 * form that always takes a while to fill in; lower it (or set 0 to
+		 * disable the timing check alone) if legitimate submissions are caught.
+		 *
+		 * @since 2.2.0
+		 *
+		 * @param int $seconds Minimum fill time. Default 3.
+		 */
+		return max( 0, (int) apply_filters( 'localform_min_fill_seconds', 3 ) );
+	}
+
+	/**
+	 * How long an issued token stays valid. Long enough that a form left open
+	 * in a background tab still submits; the frontend also refreshes the token
+	 * and retries once when this does lapse.
+	 */
+	public static function token_max_age(): int {
+		/**
+		 * Filters how long a submission token remains valid, in seconds.
+		 *
+		 * @since 2.2.0
+		 *
+		 * @param int $seconds Token lifetime. Default 12 hours.
+		 */
+		return max( 60, (int) apply_filters( 'localform_token_max_age', 12 * HOUR_IN_SECONDS ) );
+	}
+
+	/**
+	 * Open a window during which a submission with no token at all is still
+	 * accepted, so enabling the check cannot break forms that are being served
+	 * from a page cache built before it existed.
+	 *
+	 * A token that is present but *invalid* is rejected throughout - the grace
+	 * only covers markup old enough not to know about tokens.
+	 */
+	public static function start_token_grace_period(): void {
+		set_transient( 'localform_token_grace', 1, DAY_IN_SECONDS );
+	}
+
+	public static function in_token_grace_period(): bool {
+		return false !== get_transient( 'localform_token_grace' );
+	}
+
+	private static function token_signature( int $form_id, int $issued_at ): string {
+		return hash_hmac( 'sha256', $issued_at . '|' . $form_id, wp_salt( self::SALT_SCHEME ) );
 	}
 
 	/**
@@ -189,9 +409,12 @@ class Security {
 			return false;
 		}
 
+		$key = self::rate_limit_key( $form_id );
+		if ( '' === $key ) {
+			return false;
+		}
+
 		$max     = max( 1, (int) ( $settings['rate_limit_max_attempts'] ?? 10 ) );
-		$window  = max( 60, (int) ( $settings['rate_limit_window'] ?? 3600 ) );
-		$key     = self::rate_limit_key( $form_id );
 		$current = (int) get_transient( $key );
 
 		return $current >= $max;
@@ -208,11 +431,74 @@ class Security {
 			return;
 		}
 
+		$key = self::rate_limit_key( $form_id );
+		if ( '' === $key ) {
+			return;
+		}
+
 		$window  = max( 60, (int) ( $settings['rate_limit_window'] ?? 3600 ) );
-		$key     = self::rate_limit_key( $form_id );
 		$current = (int) get_transient( $key );
 
 		set_transient( $key, $current + 1, $window );
+	}
+
+	/**
+	 * Record that a submission was rejected for a reason only automation
+	 * produces - a filled honeypot, or a missing/forged/too-fast token.
+	 *
+	 * The configurable rate limit above counts *accepted* submissions, which
+	 * on its own left the door open: every rejection path returns before
+	 * record_rate_limit() runs, so a bot tripping the honeypot was never
+	 * throttled no matter how many times it tried. This is the counter that
+	 * closes that off. It is deliberately separate from the rate limit so the
+	 * threshold can be tight without a confused human - who generates ordinary
+	 * validation errors, never these - ever reaching it.
+	 *
+	 * @param int $form_id Form ID.
+	 */
+	public static function record_spam_signal( int $form_id ): void {
+		$key = self::spam_signal_key( $form_id );
+		if ( '' === $key ) {
+			return;
+		}
+
+		$window  = max( 60, (int) ( Settings::get_settings()['rate_limit_window'] ?? 3600 ) );
+		$current = (int) get_transient( $key );
+
+		set_transient( $key, $current + 1, $window );
+	}
+
+	/**
+	 * Whether this client has tripped enough spam signals to be turned away
+	 * outright, before any of its input is looked at.
+	 *
+	 * @param int $form_id Form ID.
+	 * @return bool True if the submission should be blocked.
+	 */
+	public static function is_blocked( int $form_id ): bool {
+		$key = self::spam_signal_key( $form_id );
+		if ( '' === $key ) {
+			return false;
+		}
+
+		return (int) get_transient( $key ) >= self::spam_block_threshold();
+	}
+
+	/**
+	 * Number of spam signals from one client before it is blocked outright.
+	 */
+	public static function spam_block_threshold(): int {
+		/**
+		 * Filters how many spam signals a client may trip before being blocked.
+		 *
+		 * Counted per form, per client, over the rate-limiting window. Only
+		 * automation-shaped rejections count - see record_spam_signal().
+		 *
+		 * @since 2.2.0
+		 *
+		 * @param int $threshold Number of signals. Default 5.
+		 */
+		return max( 1, (int) apply_filters( 'localform_spam_block_threshold', 5 ) );
 	}
 
 	/**
@@ -298,9 +584,59 @@ class Security {
 		return ! empty( $settings['enable_honeypot'] );
 	}
 
+	/**
+	 * Transient key identifying this client for a per-form counter, or an
+	 * empty string when the client cannot be identified.
+	 *
+	 * With no IP there is nobody to attribute the count to, and bucketing
+	 * every such request together under a shared 'unknown' key would let one
+	 * of them lock out all the others. REMOTE_ADDR comes from the TCP
+	 * connection and is not forgeable, so in practice this is only empty off
+	 * the web request path (WP-CLI, cron).
+	 *
+	 * @param string $bucket Counter name, e.g. 'rate' or 'spam'.
+	 * @param int    $form_id Form ID.
+	 */
+	private static function client_key( string $bucket, int $form_id ): string {
+		$ip = self::normalize_ip( self::get_client_ip() );
+		if ( '' === $ip ) {
+			return '';
+		}
+
+		return 'localform_' . $bucket . '_' . $form_id . '_' . md5( $ip );
+	}
+
+	/**
+	 * Collapse an IPv6 address to its /64 prefix.
+	 *
+	 * A single IPv6 allocation routinely carries 2^64 addresses, so counting
+	 * per exact address means a bot can rotate out of any limit for free.
+	 * Providers hand out a /64 to one subscriber, which makes it the closest
+	 * IPv6 equivalent of "one IPv4 address". IPv4 is returned unchanged.
+	 *
+	 * @param string $ip Validated IP address, or an empty string.
+	 * @return string Normalized IP, or an empty string.
+	 */
+	private static function normalize_ip( string $ip ): string {
+		if ( '' === $ip || ! str_contains( $ip, ':' ) ) {
+			return $ip;
+		}
+
+		$packed = @inet_pton( $ip );
+		if ( false === $packed || strlen( $packed ) !== 16 ) {
+			return $ip;
+		}
+
+		// Keep the leading 64 bits, zero the interface identifier.
+		return (string) inet_ntop( substr( $packed, 0, 8 ) . str_repeat( "\0", 8 ) );
+	}
+
 	private static function rate_limit_key( int $form_id ): string {
-		$ip = self::get_client_ip();
-		return 'localform_rate_' . $form_id . '_' . md5( $ip ?: 'unknown' );
+		return self::client_key( 'rate', $form_id );
+	}
+
+	private static function spam_signal_key( int $form_id ): string {
+		return self::client_key( 'spam', $form_id );
 	}
 
 	private static function duplicate_key( int $form_id, array $data ): string {

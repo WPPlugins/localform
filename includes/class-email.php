@@ -9,13 +9,21 @@ class Email {
 
 	/**
 	 * Send the admin notification and registrant confirmation for an
-	 * accepted submission, according to the form's notification settings.
+	 * accepted submission, according to the form's notification settings and
+	 * the global email switch.
 	 *
 	 * @param int|null $submission_id Saved submission ID, or null in webhook-only mode.
 	 * @param object   $form          The form record.
 	 * @param array    $data          Validated submission data keyed by field name.
 	 */
 	public static function send_notifications( ?int $submission_id, object $form, array $data ): void {
+		// The global switch wins over every per-form setting: with it off no
+		// LocalForm email leaves the site, and the saved per-form settings are
+		// kept untouched so they resume as they were when it is switched back on.
+		if ( ! Settings::emails_enabled() ) {
+			return;
+		}
+
 		$settings = (array) ( $form->notifications ?? [] );
 
 		if ( ! empty( $settings['admin_enabled'] ) ) {

@@ -6,13 +6,64 @@
 
     forms.forEach(function (form) {
       var goToStep = null;
+      var formId = form.getAttribute("data-form-id");
+
+      // Submission token: proves a browser ran this script, and carries a
+      // server-signed issue time so the backend can tell a three-second fill
+      // from a three-millisecond one. Fetched rather than printed into the
+      // markup, so a full-page cache never serves a stale one.
+      var token = null;
+      var tokenWaiters = [];
+      var tokenPending = false;
+
+      function fetchToken(callback) {
+        if (callback) tokenWaiters.push(callback);
+        if (tokenPending) return;
+        tokenPending = true;
+
+        var data = new FormData();
+        data.append("action", localform_public.token_action);
+        data.append("form_id", formId);
+        data.append("nonce", localform_public.nonce);
+
+        var request = new XMLHttpRequest();
+        request.open("POST", localform_public.ajax_url, true);
+        request.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+
+        function done() {
+          tokenPending = false;
+          var waiters = tokenWaiters;
+          tokenWaiters = [];
+          waiters.forEach(function (fn) {
+            fn();
+          });
+        }
+
+        request.onload = function () {
+          try {
+            var response = JSON.parse(request.responseText);
+            if (response.success && response.data && response.data.token) {
+              token = response.data.token;
+            }
+          } catch (e) {
+            // Leave the token unset; the submit path below still goes ahead
+            // rather than trapping the visitor behind a failed request.
+          }
+          done();
+        };
+
+        request.onerror = done;
+        request.send(data);
+      }
+
+      if (localform_public.token_enabled) fetchToken();
 
       form.addEventListener("submit", function (event) {
         event.preventDefault();
 
         var messages = form.querySelector(".localform-messages");
         var submitButton = form.querySelector(".localform-submit");
-        var formId = form.getAttribute("data-form-id");
+        var retriedAfterExpiry = false;
 
         clearErrors(form);
         messages.className = "localform-messages";
@@ -21,119 +72,161 @@
         submitButton.textContent =
           localform_public.submitting || "Submitting...";
 
-        var formData = new FormData(form);
-        formData.append("action", "localform_submit");
-        formData.append("form_id", formId);
-        formData.append("nonce", localform_public.nonce);
+        // No token yet - the request is still in flight, or the one at startup
+        // failed. Wait for one rather than posting without it. fetchToken()
+        // folds this into the in-flight request when there is one, and send()
+        // runs either way, so a token endpoint that stays down surfaces as a
+        // rejection rather than a form that never submits.
+        if (localform_public.token_enabled && !token) {
+          fetchToken(send);
+          return;
+        }
 
-        var request = new XMLHttpRequest();
-        request.open("POST", localform_public.ajax_url, true);
-        request.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+        send();
 
-        request.onload = function () {
-          submitButton.disabled = false;
-          submitButton.textContent = localform_public.submit || "Register";
+        function send() {
+          var formData = new FormData(form);
+          formData.append("action", "localform_submit");
+          formData.append("form_id", formId);
+          formData.append("nonce", localform_public.nonce);
+          if (token) formData.append(localform_public.token_field, token);
 
-          try {
-            var response = JSON.parse(request.responseText);
-          } catch (e) {
+          var request = new XMLHttpRequest();
+          request.open("POST", localform_public.ajax_url, true);
+          request.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+
+          request.onload = function () {
+            try {
+              var response = JSON.parse(request.responseText);
+            } catch (e) {
+              submitButton.disabled = false;
+              submitButton.textContent = localform_public.submit || "Register";
+              showError(
+                messages,
+                localform_public.error ||
+                  "Something went wrong. Please try again.",
+              );
+              return;
+            }
+
+            // The page sat open longer than a token stays valid. Get a new one
+            // and resend once, so a slow filler never sees an error at all.
+            if (
+              !response.success &&
+              response.data &&
+              response.data.code === "token_expired" &&
+              !retriedAfterExpiry
+            ) {
+              retriedAfterExpiry = true;
+              token = null;
+              fetchToken(send);
+              return;
+            }
+
+            submitButton.disabled = false;
+            submitButton.textContent = localform_public.submit || "Register";
+
+            if (response.success) {
+              if (response.data && response.data.redirect_url) {
+                window.location.href = response.data.redirect_url;
+              } else if (response.data && response.data.client_token) {
+                submitButton.disabled = true;
+                submitButton.textContent =
+                  localform_public.processing ||
+                  "Processing your registration...";
+                showProcessing(
+                  messages,
+                  localform_public.processing ||
+                    "Processing your registration...",
+                );
+                pollStatus(
+                  form,
+                  messages,
+                  submitButton,
+                  response.data.client_token,
+                  response.data.message,
+                );
+              } else {
+                form.reset();
+                if (goToStep) goToStep(0);
+                showSuccess(messages, response.data.message);
+                // Start the clock again for anyone filling the form a second time.
+                if (localform_public.token_enabled) {
+                  token = null;
+                  fetchToken();
+                }
+              }
+            } else {
+              if (response.data && response.data.errors) {
+                Object.keys(response.data.errors).forEach(function (fieldName) {
+                  var input = form.querySelector(
+                    '[name="localform[' +
+                      fieldName +
+                      ']"], [name="localform[' +
+                      fieldName +
+                      '][]"]',
+                  );
+                  // Compound fields (e.g. a date range's [start]/[end] pair)
+                  // don't match either pattern above - fall back to the field
+                  // wrapper itself, which core always tags with data-field-name.
+                  var fieldEl = input
+                    ? input.closest(".localform-field")
+                    : form.querySelector(
+                        '.localform-field[data-field-name="' + fieldName + '"]',
+                      );
+                  var errorContainer = fieldEl
+                    ? fieldEl.querySelector(".localform-field-error")
+                    : null;
+                  if (input) {
+                    input.setAttribute("aria-invalid", "true");
+                  } else if (fieldEl) {
+                    fieldEl
+                      .querySelectorAll("input, select, textarea")
+                      .forEach(function (el) {
+                        el.setAttribute("aria-invalid", "true");
+                      });
+                  }
+                  if (errorContainer) {
+                    errorContainer.textContent =
+                      response.data.errors[fieldName];
+                  }
+                });
+                if (goToStep) {
+                  var firstInvalid = form.querySelector(
+                    '[aria-invalid="true"]',
+                  );
+                  if (firstInvalid) {
+                    var errorStep = firstInvalid.closest(".localform-step");
+                    if (errorStep) {
+                      var allSteps = form.querySelectorAll(".localform-step");
+                      var errStepIdx = Array.prototype.indexOf.call(
+                        allSteps,
+                        errorStep,
+                      );
+                      if (errStepIdx !== -1) goToStep(errStepIdx);
+                    }
+                  }
+                }
+              }
+              showError(
+                messages,
+                response.data.message || "Please correct the errors below.",
+              );
+            }
+          };
+
+          request.onerror = function () {
+            submitButton.disabled = false;
+            submitButton.textContent = localform_public.submit || "Register";
             showError(
               messages,
               localform_public.error ||
                 "Something went wrong. Please try again.",
             );
-            return;
-          }
+          };
 
-          if (response.success) {
-            if (response.data && response.data.redirect_url) {
-              window.location.href = response.data.redirect_url;
-            } else if (response.data && response.data.client_token) {
-              submitButton.disabled = true;
-              submitButton.textContent =
-                localform_public.processing || "Processing your registration...";
-              showProcessing(
-                messages,
-                localform_public.processing || "Processing your registration...",
-              );
-              pollStatus(
-                form,
-                messages,
-                submitButton,
-                response.data.client_token,
-                response.data.message,
-              );
-            } else {
-              form.reset();
-              if (goToStep) goToStep(0);
-              showSuccess(messages, response.data.message);
-            }
-          } else {
-            if (response.data && response.data.errors) {
-              Object.keys(response.data.errors).forEach(function (fieldName) {
-                var input = form.querySelector(
-                  '[name="localform[' +
-                    fieldName +
-                    ']"], [name="localform[' +
-                    fieldName +
-                    '][]"]',
-                );
-                // Compound fields (e.g. a date range's [start]/[end] pair)
-                // don't match either pattern above - fall back to the field
-                // wrapper itself, which core always tags with data-field-name.
-                var fieldEl = input
-                  ? input.closest(".localform-field")
-                  : form.querySelector(
-                      '.localform-field[data-field-name="' + fieldName + '"]',
-                    );
-                var errorContainer = fieldEl
-                  ? fieldEl.querySelector(".localform-field-error")
-                  : null;
-                if (input) {
-                  input.setAttribute("aria-invalid", "true");
-                } else if (fieldEl) {
-                  fieldEl
-                    .querySelectorAll("input, select, textarea")
-                    .forEach(function (el) {
-                      el.setAttribute("aria-invalid", "true");
-                    });
-                }
-                if (errorContainer) {
-                  errorContainer.textContent = response.data.errors[fieldName];
-                }
-              });
-              if (goToStep) {
-                var firstInvalid = form.querySelector('[aria-invalid="true"]');
-                if (firstInvalid) {
-                  var errorStep = firstInvalid.closest(".localform-step");
-                  if (errorStep) {
-                    var allSteps = form.querySelectorAll(".localform-step");
-                    var errStepIdx = Array.prototype.indexOf.call(
-                      allSteps,
-                      errorStep,
-                    );
-                    if (errStepIdx !== -1) goToStep(errStepIdx);
-                  }
-                }
-              }
-            }
-            showError(
-              messages,
-              response.data.message || "Please correct the errors below.",
-            );
-          }
-        };
-
-        request.onerror = function () {
-          submitButton.disabled = false;
-          submitButton.textContent = localform_public.submit || "Register";
-          showError(
-            messages,
-            localform_public.error || "Something went wrong. Please try again.",
-          );
-        };
-
-        request.send(formData);
+          request.send(formData);
+        }
       });
 
       // Multi-step navigation

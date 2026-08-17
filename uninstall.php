@@ -64,3 +64,6 @@ delete_option( 'flowform_db_version' );
 // Remove the post meta linking generated pages to their form.
 delete_post_meta_by_key( '_localform_form_id' );
 delete_post_meta_by_key( '_flowform_form_id' );
+
+// Per-user flag recording that someone dismissed the Pro notice.
+delete_metadata( 'user', 0, 'localform_pro_notice_dismissed', '', true );

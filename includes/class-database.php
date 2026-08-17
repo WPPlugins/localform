@@ -13,6 +13,15 @@ class Database {
 			return;
 		}
 
+		// Upgrading a live site, not installing a new one: its pages may still
+		// be cached with the JavaScript of the previous version, which does not
+		// know to ask for a submission token. Let those through for a day so
+		// turning the check on cannot break a form mid-campaign. A fresh
+		// install has no such pages and gets the full check immediately.
+		if ( $installed ) {
+			Security::start_token_grace_period();
+		}
+
 		self::migrate_legacy_data();
 		self::install();
 	}
@@ -133,6 +142,7 @@ class Database {
 			closed_message text,
 			notifications longtext,
 			redirect_url varchar(500) DEFAULT NULL,
+			light_mode tinyint(1) DEFAULT NULL,
 			status varchar(20) NOT NULL DEFAULT 'publish',
 			page_id bigint(20) unsigned DEFAULT NULL,
 			created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -214,6 +224,10 @@ class Database {
 
 		if ( ! in_array( 'redirect_url', $existing_form_columns, true ) ) {
 			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN redirect_url varchar(500) DEFAULT NULL AFTER notifications" );
+		}
+		// NULL rather than 0: a form that has never chosen follows the global default.
+		if ( ! in_array( 'light_mode', $existing_form_columns, true ) ) {
+			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN light_mode tinyint(1) DEFAULT NULL AFTER redirect_url" );
 		}
 
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter

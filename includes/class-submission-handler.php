@@ -8,6 +8,31 @@ class Submission_Handler {
 		add_action( 'wp_ajax_nopriv_localform_submit', [ self::class, 'handle_submit' ] );
 		add_action( 'wp_ajax_localform_submission_status', [ self::class, 'handle_status' ] );
 		add_action( 'wp_ajax_nopriv_localform_submission_status', [ self::class, 'handle_status' ] );
+		add_action( 'wp_ajax_localform_token', [ self::class, 'handle_token' ] );
+		add_action( 'wp_ajax_nopriv_localform_token', [ self::class, 'handle_token' ] );
+	}
+
+	/**
+	 * Hand a freshly signed submission token to a form's JavaScript.
+	 *
+	 * Called once when the form starts up, and again if a token lapses while
+	 * the page sits open. Deliberately does no database work: the token is a
+	 * stateless HMAC, so a heavily-visited form page adds no storage.
+	 */
+	public static function handle_token(): void {
+		check_ajax_referer( 'localform_submit', 'nonce' );
+
+		$form_id = isset( $_POST['form_id'] ) ? (int) $_POST['form_id'] : 0;
+		if ( $form_id <= 0 ) {
+			wp_send_json_error( [ 'message' => __( 'Form not found.', 'localform' ) ], 400 );
+		}
+
+		wp_send_json_success(
+			[
+				'token' => Security::issue_token( $form_id ),
+				'field' => Security::TOKEN_FIELD,
+			]
+		);
 	}
 
 	public static function handle_submit(): void {
@@ -32,7 +57,39 @@ class Submission_Handler {
 			wp_send_json_error( [ 'message' => __( 'This form is not configured to save submissions or send a webhook.', 'localform' ) ], 500 );
 		}
 
+		// Clients that have already tripped the spam checks repeatedly are
+		// turned away before their input is looked at, so a bot cannot keep
+		// retrying for free - the configurable rate limit below only counts
+		// submissions that were accepted.
+		if ( Security::is_blocked( $form_id ) ) {
+			wp_send_json_error( [ 'message' => __( 'Too many submissions. Please try again later.', 'localform' ) ], 429 );
+		}
+
 		if ( ! Security::verify_honeypot() ) {
+			Security::record_spam_signal( $form_id );
+			wp_send_json_error( [ 'message' => __( 'Submission rejected.', 'localform' ) ], 403 );
+		}
+
+		$token_error = Security::verify_token(
+			$form_id,
+			isset( $_POST[ Security::TOKEN_FIELD ] ) ? sanitize_text_field( wp_unslash( $_POST[ Security::TOKEN_FIELD ] ) ) : ''
+		);
+
+		if ( 'expired' === $token_error ) {
+			// A page left open past the token lifetime is a real visitor, not a
+			// bot: no spam signal, and a code the frontend uses to fetch a
+			// fresh token and resubmit once without troubling anyone.
+			wp_send_json_error(
+				[
+					'message' => __( 'Your session expired. Please try again.', 'localform' ),
+					'code'    => 'token_expired',
+				],
+				403
+			);
+		}
+
+		if ( '' !== $token_error ) {
+			Security::record_spam_signal( $form_id );
 			wp_send_json_error( [ 'message' => __( 'Submission rejected.', 'localform' ) ], 403 );
 		}
 

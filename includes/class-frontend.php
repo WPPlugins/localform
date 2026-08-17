@@ -60,6 +60,9 @@ class Frontend {
 				'nonce'         => wp_create_nonce( 'localform_submit' ),
 				'status_action' => 'localform_submission_status',
 				'status_nonce'  => wp_create_nonce( 'localform_status' ),
+				'token_action'  => 'localform_token',
+				'token_field'   => Security::TOKEN_FIELD,
+				'token_enabled' => Security::is_bot_token_enabled(),
 				'poll_interval' => 1500,
 				'poll_attempts' => 30,
 				'submitting'    => __( 'Submitting...', 'localform' ),
@@ -204,7 +207,7 @@ class Frontend {
 				<?php endif; ?>
 				<div class="localform-form-inner">
 					<?php wp_nonce_field( 'localform_submit', 'localform_nonce' ); ?>
-					<?php echo Security::render_honeypot(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<?php echo Security::render_honeypot( (int) $form->id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 					<?php self::render_event_meta( $_event_meta ); ?>
 					<?php
 					$_steps      = self::group_steps( $form->fields );

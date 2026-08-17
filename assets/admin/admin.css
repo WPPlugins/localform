@@ -2618,32 +2618,81 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   }
 }
 
-/* Pro upsell inside settings cards */
-.localform-pro-badge {
-  display: inline-block;
-  background: var(--lf-primary);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  border-radius: 4px;
-  padding: 1px 7px;
-  vertical-align: middle;
-  margin-left: 6px;
+/* ---- The Pro add-on's own page, and the one notice pointing at it ------
+   These two are the only places the free plugin mentions the paid add-on
+   (see includes/class-promotion.php). Nothing here belongs inside a
+   feature's own UI: a badge or a tinted panel next to a control the reader
+   cannot use is what "no trialware" rules out, whatever it says. */
+.localform-pro-page h1 {
+  margin-bottom: 8px;
 }
 
-.localform-pro-upsell {
-  padding: 16px 20px;
-  background: var(--lf-purple-light);
-  border-radius: var(--lf-radius);
+.localform-pro-lead {
+  max-width: 60em;
+  font-size: 14px;
+  line-height: 1.6;
   color: var(--lf-text-secondary);
+  margin: 0 0 4px;
+}
+
+.localform-pro-card {
+  max-width: 60em;
+}
+
+.localform-pro-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 28px;
+  margin: 0;
+}
+
+.localform-pro-features li {
+  margin: 0;
   font-size: 13px;
   line-height: 1.5;
 }
 
-.localform-pro-upsell p {
-  margin: 0;
+.localform-pro-features strong {
+  display: block;
+  color: var(--lf-text);
+}
+
+.localform-pro-features span {
+  color: var(--lf-text-secondary);
+}
+
+.localform-pro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--lf-border);
+}
+
+.localform-pro-note {
+  max-width: 60em;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--lf-muted);
+}
+
+.localform-pro-notice-actions {
+  display: flex;
+  gap: 16px;
+}
+
+/* Quieter than the link beside it: saying no should be easy to find and not
+   the thing the eye lands on first. */
+.localform-pro-notice-dismiss {
+  color: var(--lf-text-secondary);
+  text-decoration: none;
+}
+
+.localform-pro-notice-dismiss:hover,
+.localform-pro-notice-dismiss:focus {
+  color: var(--lf-text);
+  text-decoration: underline;
 }
 
 @media (max-width: 640px) {

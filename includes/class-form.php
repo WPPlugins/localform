@@ -90,6 +90,18 @@ class Form {
 		return $results ?: [];
 	}
 
+	/**
+	 * How many forms exist, regardless of status.
+	 *
+	 * @return int
+	 */
+	public static function count(): int {
+		global $wpdb;
+		$table = self::table();
+
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+	}
+
 	public static function save( array $data, ?int $id = null ): int {
 		global $wpdb;
 		$table = self::table();
@@ -118,6 +130,8 @@ class Form {
 			'closed_message'    => wp_kses_post( $data['closed_message'] ?? '' ),
 			'notifications'     => wp_json_encode( self::sanitize_notifications( (array) ( $data['notifications'] ?? [] ) ) ),
 			'redirect_url'      => ! empty( $data['redirect_url'] ) ? esc_url_raw( $data['redirect_url'] ) : null,
+			// NULL means "no choice made": the form follows the global default.
+			'light_mode'        => ( ! isset( $data['light_mode'] ) || '' === $data['light_mode'] ) ? null : (int) (bool) $data['light_mode'],
 			'status'            => in_array( $data['status'] ?? '', [ 'publish', 'draft' ], true ) ? $data['status'] : 'publish',
 		];
 
@@ -185,6 +199,7 @@ class Form {
 			'closed_message'    => $form->closed_message ?? '',
 			'notifications'     => $form->notifications ?? [],
 			'redirect_url'      => $form->redirect_url ?? '',
+			'light_mode'        => $form->light_mode ?? null,
 			'status'            => 'draft',
 		];
 
@@ -289,6 +304,22 @@ class Form {
 			'confirmation_subject' => sanitize_text_field( $notifications['confirmation_subject'] ?? '' ),
 			'confirmation_message' => sanitize_textarea_field( $notifications['confirmation_message'] ?? '' ),
 		];
+	}
+
+	/**
+	 * Whether the builder shows this form's settings in light mode, with the
+	 * delivery details - webhook URL, redirect URL and custom fields - hidden.
+	 *
+	 * A form that never made a choice of its own (light_mode NULL, which is
+	 * every form until it is saved once) follows the site-wide default, so
+	 * changing that default moves all of them at once.
+	 *
+	 * @param object|null $form The form record, or null for a form being created.
+	 */
+	public static function is_light_mode( ?object $form ): bool {
+		$choice = $form->light_mode ?? null;
+
+		return null === $choice ? Settings::default_light_mode() : (bool) $choice;
 	}
 
 	/**
