@@ -180,7 +180,7 @@ class Email {
 		}
 
 		$headers = [
-			sprintf( 'From: %s <%s>', $from_name, $from_email ),
+			sprintf( 'From: %s <%s>', self::header_display_name( $from_name ), $from_email ),
 		];
 
 		if ( '' !== $reply_to && is_email( $reply_to ) ) {
@@ -188,6 +188,27 @@ class Email {
 		}
 
 		return $headers;
+	}
+
+	/**
+	 * Make a display name safe to drop into a mail header.
+	 *
+	 * The settings screen already runs the name through sanitize_text_field(),
+	 * which strips the newlines a header injection needs - but that is the
+	 * only writer, and this is the only reader, so the guarantee is better
+	 * kept here. Anything a header treats as structure (line breaks and the
+	 * address/comment/quoting punctuation) is dropped, and the result is
+	 * quoted so a name with a comma in it stays one recipient rather than
+	 * becoming two.
+	 *
+	 * @param string $name Raw display name.
+	 * @return string Quoted, header-safe display name.
+	 */
+	private static function header_display_name( string $name ): string {
+		$name = str_replace( [ "\r", "\n", "\t", "\0", '"', "'", '<', '>', ',', ';', ':', '(', ')', '\\' ], ' ', $name );
+		$name = trim( preg_replace( '/\s+/', ' ', $name ) ?? '' );
+
+		return '"' . $name . '"';
 	}
 
 	/**

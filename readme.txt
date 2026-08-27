@@ -2,9 +2,9 @@
 Contributors: thexerox
 Tags: contact form, forms, form builder, surveys, event registration
 Requires at least: 6.5
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.4.0
+Stable tag: 2.4.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,12 @@ The one outbound request it can make is entirely under your control: if you ente
 4. Webhook log viewer.
 
 == Changelog ==
+
+= 2.4.1 =
+* Tested against WordPress 7.1.
+* A form's colours, font and background image are now checked against the same allow-list wherever the form was saved from - the builder already did this, but a restored backup, the `localform/save-form` ability an AI or MCP client calls, and an add-on writing straight to `Form::save()` did not. A colour that is not a colour is dropped and the default applies, so nothing a form carries can add styling of its own to the admin screens. No form you built in the builder is affected.
+* Fixed: on a site running WordPress 6.9 or newer, the MCP abilities registered their category through a function the plugin never checked for first. Nothing goes wrong on a released WordPress, but a site part-way into 6.9 - a beta, or the Abilities API arriving through a feature plugin - could hit a fatal error instead of simply going without the feature.
+* Notification emails: the name a message is sent under is now quoted and stripped of anything a mail header treats as punctuation, so a name with a comma in it stays one sender and nothing else can be smuggled into the header alongside it.
 
 = 2.4.0 =
 * A formatting toolbar on every box where you write something for visitors to read: the form description, the success and closed messages, the content of a Text Block, a Section or a Consent question, and the default success message and footer content under Settings. Bold, italic, links, bulleted and numbered lists, and a button that takes formatting off again. Text pasted in from Word or another web page arrives as plain words rather than dragging its old styling along. Everything you wrote before is left exactly as it was, and the confirmation email keeps its plain box - LocalForm sends plain-text email, where bold and links would only show up as raw code.

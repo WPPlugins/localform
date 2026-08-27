@@ -133,7 +133,7 @@ class Form {
 			'save_submissions'  => isset( $data['save_submissions'] ) ? (int) (bool) $data['save_submissions'] : 1,
 			'use_theme_style'   => isset( $data['use_theme_style'] ) ? (int) (bool) $data['use_theme_style'] : 0,
 			'show_event_card'   => isset( $data['show_event_card'] ) ? (int) (bool) $data['show_event_card'] : 1,
-			'style_settings'    => wp_json_encode( $data['style_settings'] ?? [] ),
+			'style_settings'    => wp_json_encode( self::sanitize_style_settings( (array) ( $data['style_settings'] ?? [] ) ) ),
 			'custom_fields'     => wp_json_encode( self::sanitize_custom_fields( $data['custom_fields'] ?? [] ) ),
 			'tags'              => wp_json_encode( self::sanitize_tags( (array) ( $data['tags'] ?? [] ) ) ),
 			'event_date'        => ! empty( $data['event_date'] ) ? sanitize_text_field( $data['event_date'] ) : null,
@@ -427,6 +427,65 @@ class Form {
 			default:
 				return __( 'Registration is closed.', 'localform' );
 		}
+	}
+
+	/**
+	 * Reduce a form's presentation settings to the closed vocabulary the
+	 * renderers accept: four hex colors, two booleans, a URL, and a font
+	 * family/size from the allow-lists.
+	 *
+	 * Runs here, in save(), rather than only in the builder's own POST
+	 * handler, because the builder is not the only writer: a restored backup,
+	 * the `localform/save-form` ability an MCP or AI client calls, and any
+	 * add-on calling save() directly all land in the same column. Values from
+	 * those paths reach an inline `style` attribute in the admin and a
+	 * stylesheet rule on the front end, where escaping stops a value breaking
+	 * out of the attribute but not a value smuggling extra CSS declarations
+	 * into it. Anything unrecognized is dropped, so the renderer's fallback
+	 * applies.
+	 *
+	 * @param array $settings Raw style settings.
+	 * @return array Sanitized settings, unknown keys removed.
+	 */
+	public static function sanitize_style_settings( array $settings ): array {
+		$output = [];
+
+		foreach ( [ 'primary_color', 'background_color', 'card_color', 'text_color' ] as $color ) {
+			if ( ! isset( $settings[ $color ] ) ) {
+				continue;
+			}
+			$sanitized = sanitize_hex_color( is_string( $settings[ $color ] ) ? $settings[ $color ] : '' );
+			if ( $sanitized ) {
+				$output[ $color ] = $sanitized;
+			}
+		}
+
+		// Presence is preserved rather than defaulted: an absent flag means
+		// "no choice recorded", which the renderers already read as their own
+		// default (logo off, footer on). Inventing a value here would answer
+		// that question on the caller's behalf.
+		foreach ( [ 'show_logo', 'show_footer' ] as $flag ) {
+			if ( array_key_exists( $flag, $settings ) ) {
+				$output[ $flag ] = ! empty( $settings[ $flag ] );
+			}
+		}
+
+		if ( ! empty( $settings['background_image'] ) && is_string( $settings['background_image'] ) ) {
+			$image = esc_url_raw( $settings['background_image'] );
+			if ( '' !== $image ) {
+				$output['background_image'] = $image;
+			}
+		}
+
+		if ( in_array( $settings['font_family'] ?? '', Fonts::allowed_slugs(), true ) ) {
+			$output['font_family'] = $settings['font_family'];
+		}
+
+		if ( in_array( $settings['font_size'] ?? '', [ 'sm', 'md', 'lg' ], true ) ) {
+			$output['font_size'] = $settings['font_size'];
+		}
+
+		return $output;
 	}
 
 	public static function sanitize_tags( array $tags ): array {

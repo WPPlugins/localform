@@ -43,11 +43,18 @@ class Abilities {
 	private const CATEGORY = 'localform';
 
 	public static function init(): void {
-		if ( ! function_exists( 'wp_register_ability' ) ) {
-			// The plugin requires 6.9, so WordPress will not normally activate
-			// it anywhere the Abilities API is missing. Kept for the case it
-			// has been removed or disabled underneath us: nothing else in the
-			// plugin depends on abilities, so the rest should still run.
+		// Both halves of the API, not just the first: the plugin's floor is
+		// WordPress 6.5 and the Abilities API landed in 6.9, so most sites
+		// running this have neither function, and a site part-way there (a
+		// 6.9 beta, or the API arriving through a feature plugin) would
+		// otherwise register the abilities and then fatal on the category.
+		// Nothing else in the plugin depends on abilities, so the rest runs
+		// either way.
+		//
+		// Naming both here is also what tells Plugin Check that the calls
+		// below are guarded - it matches a function_exists() check against
+		// the exact function name, anywhere in the file.
+		if ( ! function_exists( 'wp_register_ability' ) || ! function_exists( 'wp_register_ability_category' ) ) {
 			return;
 		}
 

@@ -1276,7 +1276,10 @@ class Admin {
 
 		$default_colors = Settings::get_default_colors();
 		$style_settings = (array) ( $form->style_settings ?? [] );
-		$accent         = $style_settings['primary_color'] ?? $default_colors['primary_color'];
+		// esc_attr() below stops the value leaving the attribute, but not a
+		// value like `red; background: url(...)` adding declarations inside it.
+		$accent         = sanitize_hex_color( (string) ( $style_settings['primary_color'] ?? '' ) )
+			?: $default_colors['primary_color'];
 
 		if ( 0 === $summary['total'] ) {
 			?>
@@ -2358,35 +2361,15 @@ class Admin {
 	}
 
 	private static function sanitize_style_settings( array $settings ): array {
-		$colors = [ 'primary_color', 'background_color', 'card_color', 'text_color' ];
-		$output = [];
+		// The two switches post nothing when they are off, so absence here
+		// means "unticked" - not the "no choice recorded" that Form's
+		// sanitizer leaves to the renderers. Answer both explicitly, then let
+		// the storage-side sanitizer own the rest of the vocabulary so the
+		// builder and every other writer agree on what a style setting may be.
+		$settings['show_logo']   = ! empty( $settings['show_logo'] );
+		$settings['show_footer'] = ! empty( $settings['show_footer'] );
 
-		foreach ( $colors as $color ) {
-			if ( isset( $settings[ $color ] ) ) {
-				$sanitized = sanitize_hex_color( $settings[ $color ] );
-				if ( $sanitized ) {
-					$output[ $color ] = $sanitized;
-				}
-			}
-		}
-
-		$output['show_logo']   = ! empty( $settings['show_logo'] );
-		$output['show_footer'] = ! empty( $settings['show_footer'] );
-
-		if ( ! empty( $settings['background_image'] ) ) {
-			$output['background_image'] = esc_url_raw( $settings['background_image'] );
-		}
-
-		if ( in_array( $settings['font_family'] ?? '', Fonts::allowed_slugs(), true ) ) {
-			$output['font_family'] = $settings['font_family'];
-		}
-
-		$allowed_sizes = [ 'sm', 'md', 'lg' ];
-		if ( in_array( $settings['font_size'] ?? '', $allowed_sizes, true ) ) {
-			$output['font_size'] = $settings['font_size'];
-		}
-
-		return $output;
+		return Form::sanitize_style_settings( $settings );
 	}
 
 	public static function copy_form(): void {
