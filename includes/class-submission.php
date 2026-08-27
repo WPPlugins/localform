@@ -33,6 +33,14 @@ class Submission {
 		wp_clear_scheduled_hook( 'localform_cleanup_submissions' );
 	}
 
+	/**
+	 * How many expired submissions the retention purge loads at once. Each
+	 * batch is read before it is deleted so `localform_submission_deleted`
+	 * can fire per row - an add-on holding a file for a submission has no
+	 * other way to learn the row went away.
+	 */
+	private const PURGE_BATCH_SIZE = 100;
+
 	public static function cleanup_old_submissions(): void {
 		$days = Settings::get_submission_retention_days();
 		if ( $days <= 0 ) {
@@ -43,7 +51,57 @@ class Submission {
 		$table  = self::table();
 		$cutoff = gmdate( 'Y-m-d H:i:s', strtotime( "-{$days} days" ) );
 
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $cutoff ) );
+		do {
+			$batch = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT * FROM {$table} WHERE created_at < %s ORDER BY id ASC LIMIT %d",
+					$cutoff,
+					self::PURGE_BATCH_SIZE
+				)
+			);
+
+			if ( ! $batch ) {
+				return;
+			}
+
+			foreach ( $batch as $row ) {
+				$row->data = json_decode( (string) $row->data, true ) ?: [];
+			}
+
+			$ids          = array_map( static fn( $row ) => (int) $row->id, $batch );
+			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+
+			foreach ( $batch as $row ) {
+				self::fire_deleted( (int) $row->id, $row );
+			}
+		} while ( count( $batch ) === self::PURGE_BATCH_SIZE );
+	}
+
+	/**
+	 * Announce that a submission row is gone, so anything stored outside the
+	 * table on its behalf - Pro's uploaded files, above all - can go with it.
+	 *
+	 * @param int    $id  The deleted submission's ID.
+	 * @param object $row The submission as it was, with `data` already decoded.
+	 */
+	private static function fire_deleted( int $id, object $row ): void {
+		/**
+		 * Fires after a single submission row was deleted, by hand or by the
+		 * retention purge. Deleting a form does not fire this per row - it
+		 * drops its submissions in one query; use `localform_form_deleted`.
+		 *
+		 * The row is already gone: `$submission` is the last copy of it, and
+		 * is the only way to reach data an add-on stored under a value the
+		 * row was holding.
+		 *
+		 * @since 2.4.0
+		 *
+		 * @param int    $id         The deleted submission's ID.
+		 * @param object $submission The submission as it was, `data` decoded.
+		 */
+		do_action( 'localform_submission_deleted', $id, $row );
 	}
 
 	public static function table(): string {
@@ -140,6 +198,15 @@ class Submission {
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE form_id = %d", $form_id ) );
 	}
 
+	/**
+	 * How many submissions this site has stored, across every form.
+	 */
+	public static function count_all(): int {
+		global $wpdb;
+		$table = self::table();
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+	}
+
 	public static function counts_by_form(): array {
 		global $wpdb;
 		$table = self::table();
@@ -166,6 +233,7 @@ class Submission {
 
 		if ( $deleted && $submission ) {
 			Response_Summary::invalidate( (int) $submission->form_id );
+			self::fire_deleted( $id, $submission );
 		}
 
 		return $deleted;

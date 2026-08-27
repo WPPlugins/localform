@@ -220,7 +220,7 @@ class Settings {
 	public static function render_footer_text_field(): void {
 		$settings = self::get_settings();
 		?>
-		<textarea id="localform_footer_text" name="localform_settings[footer_text]" rows="3" class="large-text"><?php echo esc_textarea( $settings['footer_text'] ?? '' ); ?></textarea>
+		<textarea id="localform_footer_text" name="localform_settings[footer_text]" data-richtext="1" rows="3" class="large-text"><?php echo esc_textarea( $settings['footer_text'] ?? '' ); ?></textarea>
 		<p class="description"><?php esc_html_e( 'Shown at the bottom of every form. HTML is allowed, e.g. links to your privacy policy.', 'localform' ); ?></p>
 		<?php
 	}
@@ -281,6 +281,9 @@ class Settings {
 			// never submitted the toggle - leave the stored value alone.
 			if ( isset( $input['default_light_mode'] ) ) {
 				$existing['default_light_mode'] = ! empty( $input['default_light_mode'] ) ? 1 : 0;
+			}
+			if ( isset( $input['review_requests_enabled'] ) ) {
+				$existing['review_requests_enabled'] = ! empty( $input['review_requests_enabled'] ) ? 1 : 0;
 			}
 			return $existing;
 		}
@@ -443,6 +446,19 @@ class Settings {
 	public static function default_light_mode(): bool {
 		$settings = self::get_settings();
 		return ! empty( $settings['default_light_mode'] );
+	}
+
+	/**
+	 * Whether LocalForm may ask this site's administrators for a review.
+	 *
+	 * Off means the notice on the Forms and Responses screens never appears and
+	 * the "Rate LocalForm" link leaves the Plugins row. Defaults to true, and
+	 * nothing else about the plugin changes either way - see
+	 * `LocalForm\Review_Request`.
+	 */
+	public static function review_requests_enabled(): bool {
+		$settings = self::get_settings();
+		return ! isset( $settings['review_requests_enabled'] ) || ! empty( $settings['review_requests_enabled'] );
 	}
 
 	/**

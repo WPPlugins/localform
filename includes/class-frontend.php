@@ -146,7 +146,39 @@ class Frontend {
 		);
 	}
 
+	/**
+	 * A form's complete rendered HTML.
+	 *
+	 * Every path that puts a form on a page comes through here - the fullscreen
+	 * page template, the theme template via `the_content`, the shortcode and
+	 * the block - which is why the filter below is on this method rather than
+	 * on any one of them. An add-on that needs to show something *instead of*
+	 * the form for this particular request (a payment confirmation, say) has
+	 * one place to do it, and cannot be defeated by the visitor's page using a
+	 * different template than the one it was tested against.
+	 *
+	 * @param object $form The form record.
+	 * @return string Rendered HTML, safe to echo.
+	 */
 	public static function render_form( object $form ): string {
+		$html = self::build_form_html( $form );
+
+		/**
+		 * Filters a form's rendered HTML, whichever path rendered it.
+		 *
+		 * Return different markup to replace the form entirely for this
+		 * request. Whatever is returned is echoed as-is, so it must already be
+		 * escaped - the default value is.
+		 *
+		 * @since 2.4.0
+		 *
+		 * @param string $html Rendered form markup.
+		 * @param object $form The form record.
+		 */
+		return (string) apply_filters( 'localform_form_html', $html, $form );
+	}
+
+	private static function build_form_html( object $form ): string {
 		$style_settings = (array) ( $form->style_settings ?? [] );
 		$theme_class    = ! empty( $form->use_theme_style ) ? 'localform-use-theme' : '';
 
@@ -177,10 +209,10 @@ class Frontend {
 						<h1 class="localform-form-title"><?php echo esc_html( $form->title ); ?></h1>
 					<?php endif; ?>
 					<?php if ( empty( $form->use_theme_style ) && ! empty( $form->description ) ) : ?>
-						<p class="localform-form-description"><?php echo esc_html( $form->description ); ?></p>
+						<div class="localform-form-description"><?php echo wp_kses_post( wpautop( $form->description ) ); ?></div>
 					<?php endif; ?>
 					<?php self::render_event_meta( $_event_meta ); ?>
-					<p><?php echo wp_kses_post( Form::closed_message( $form, $accepting['reason'] ) ); ?></p>
+					<div class="localform-closed-message"><?php echo wp_kses_post( wpautop( Form::closed_message( $form, $accepting['reason'] ) ) ); ?></div>
 				</div>
 				<?php
 				$_footer_text = Settings::get_footer_text();
@@ -201,7 +233,7 @@ class Frontend {
 							<h1 class="localform-form-title"><?php echo esc_html( $form->title ); ?></h1>
 						<?php endif; ?>
 						<?php if ( ! empty( $form->description ) ) : ?>
-							<p class="localform-form-description"><?php echo esc_html( $form->description ); ?></p>
+							<div class="localform-form-description"><?php echo wp_kses_post( wpautop( $form->description ) ); ?></div>
 						<?php endif; ?>
 					</header>
 				<?php endif; ?>
@@ -480,6 +512,26 @@ class Frontend {
 					);
 					++$index;
 				}
+				break;
+
+			case 'consent':
+				// One tick box whose wording is the consent statement itself,
+				// so what the visitor agreed to is recorded in the form, not
+				// only in the site's privacy policy.
+				$statement = '' !== trim( (string) ( $field['content'] ?? '' ) )
+					? $field['content']
+					: __( 'I agree.', 'localform' );
+				printf(
+					'<label class="localform-checkbox-label localform-consent-label"><input type="checkbox" name="%s" value="yes" id="%s" %s%s> <span class="localform-consent-text">%s</span></label>',
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $name and $id are esc_attr()'d above.
+					$name,
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- see above.
+					$id,
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $required is a hardcoded 'required' string or empty.
+					$required,
+					( is_string( $value ) && 'yes' === $value ) ? ' checked' : '',
+					wp_kses_post( $statement )
+				);
 				break;
 
 			case 'radio':

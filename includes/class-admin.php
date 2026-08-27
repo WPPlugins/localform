@@ -84,10 +84,44 @@ class Admin {
 
 		self::enqueue_builder_canvas_style();
 
+		// Turns every textarea marked data-richtext into a small formatting
+		// editor. Loaded before the builder and standing on its own: it finds
+		// the fields the builder adds later through a MutationObserver, so
+		// admin.js - and an add-on rendering its own row - needs to know
+		// nothing about it.
+		wp_enqueue_script(
+			'localform-richtext',
+			LOCALFORM_PLUGIN_URL . 'assets/admin/richtext.js',
+			[],
+			LOCALFORM_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'localform-richtext',
+			'localform_richtext',
+			[
+				'strings' => [
+					'toolbar'          => __( 'Formatting', 'localform' ),
+					'bold'             => __( 'Bold', 'localform' ),
+					'italic'           => __( 'Italic', 'localform' ),
+					'link'             => __( 'Link', 'localform' ),
+					'bullet_list'      => __( 'Bulleted list', 'localform' ),
+					'numbered_list'    => __( 'Numbered list', 'localform' ),
+					'clear_formatting' => __( 'Clear formatting', 'localform' ),
+					'link_url'         => __( 'Link URL', 'localform' ),
+					'link_placeholder' => __( 'https://example.com', 'localform' ),
+					'link_apply'       => __( 'Apply', 'localform' ),
+					'link_scheme'      => __( 'Links can only point at http, https, mailto or tel addresses.', 'localform' ),
+					'link_remove'      => __( 'Remove', 'localform' ),
+				],
+			]
+		);
+
 		wp_enqueue_script(
 			'localform-admin',
 			LOCALFORM_PLUGIN_URL . 'assets/admin/admin.js',
-			[ 'jquery', 'jquery-ui-sortable' ],
+			[ 'jquery', 'jquery-ui-sortable', 'localform-richtext' ],
 			LOCALFORM_VERSION,
 			true
 		);
@@ -116,18 +150,23 @@ class Admin {
 					'options'             => __( 'Options', 'localform' ),
 					'option'              => __( 'Option', 'localform' ),
 					'question'            => __( 'Question', 'localform' ),
+					'new_question'        => __( 'New question', 'localform' ),
 					'field_name'          => __( 'Field name (used in database)', 'localform' ),
 					'placeholder_text'    => __( 'Placeholder text', 'localform' ),
 					'drag_to_reorder'     => __( 'Drag to reorder', 'localform' ),
 					'delete_question'     => __( 'Delete question', 'localform' ),
 					'heading_optional'    => __( 'Heading (optional)', 'localform' ),
 					'content_placeholder' => __( 'Write your text here…', 'localform' ),
+					'consent_placeholder' => __( 'I agree that my answers are stored on this site.', 'localform' ),
 					'section_title'       => __( 'Section title', 'localform' ),
 					'select_images'       => __( 'Select Images', 'localform' ),
 					'select_background'   => __( 'Select Background Image', 'localform' ),
 					'remove_image'        => __( 'Remove image', 'localform' ),
 					'remove_tag'          => __( 'Remove tag', 'localform' ),
 					'rating_scale'        => __( 'Rating scale', 'localform' ),
+					'rating_style'        => __( 'Rating style', 'localform' ),
+					'search_types'        => __( 'Search types', 'localform' ),
+					'no_matching_types'   => __( 'No matching types', 'localform' ),
 					'rating_style_numbers' => __( 'Numbers', 'localform' ),
 					'rating_style_stars'  => __( 'Stars', 'localform' ),
 					'require_both_dates'  => __( 'Require both start and end date', 'localform' ),
@@ -185,6 +224,40 @@ class Admin {
 		);
 	}
 
+	/**
+	 * The "start from a template" row above the forms list.
+	 *
+	 * Rendered open on a site with no forms yet - the blank builder is the
+	 * hardest screen to start from - and collapsed once there is at least one
+	 * form, where it would otherwise be in the way of the list.
+	 *
+	 * @param bool $expanded Whether to render it open.
+	 */
+	private static function render_template_picker( bool $expanded ): void {
+		$templates = Templates::all();
+		if ( empty( $templates ) ) {
+			return;
+		}
+		?>
+		<details class="localform-template-picker"<?php echo $expanded ? ' open' : ''; ?>>
+			<summary><?php esc_html_e( 'Start from a template', 'localform' ); ?></summary>
+			<p class="description"><?php esc_html_e( 'Opens the builder with the questions already filled in. Nothing is saved until you hit Save, and every question stays editable.', 'localform' ); ?></p>
+			<div class="localform-template-cards">
+				<?php foreach ( $templates as $slug => $template ) : ?>
+					<a class="localform-template-card" href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit&template=' . rawurlencode( (string) $slug ) ) ); ?>">
+						<strong><?php echo esc_html( (string) $template['label'] ); ?></strong>
+						<span><?php echo esc_html( (string) $template['description'] ); ?></span>
+					</a>
+				<?php endforeach; ?>
+				<a class="localform-template-card localform-template-card--blank" href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit' ) ); ?>">
+					<strong><?php esc_html_e( 'Blank form', 'localform' ); ?></strong>
+					<span><?php esc_html_e( 'Start with nothing and add your own questions.', 'localform' ); ?></span>
+				</a>
+			</div>
+		</details>
+		<?php
+	}
+
 	public static function render_forms_page(): void {
 		$forms      = Form::all();
 		$counts     = Submission::counts_by_form();
@@ -209,6 +282,7 @@ class Admin {
 			do_action( 'localform_forms_page_actions', $forms );
 			?>
 			<hr class="wp-header-end">
+			<?php self::render_template_picker( empty( $forms ) && '' === $active_tag ); ?>
 			<?php if ( ! empty( $all_tags ) ) : ?>
 				<form method="get" class="localform-tag-filter">
 					<input type="hidden" name="page" value="localform">
@@ -272,8 +346,11 @@ class Admin {
 
 	public static function render_edit_page(): void {
 		$form_id = isset( $_GET['form_id'] ) ? (int) $_GET['form_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing, no state change.
+		// Only meaningful for a new form; an unknown slug is ignored rather
+		// than erroring, so a stale bookmark still opens an empty builder.
+		$template = isset( $_GET['template'] ) ? sanitize_key( wp_unslash( $_GET['template'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing, no state change.
 
-		self::render_builder( $form_id );
+		self::render_builder( $form_id, true, $template );
 	}
 
 	/**
@@ -286,19 +363,24 @@ class Admin {
 	 * the screen. Rendering it a second time is the only way to be sure the two
 	 * agree: anything that hooks the builder is rendered here too.
 	 *
-	 * @param int  $form_id           The form to build, or 0 for a new one.
-	 * @param bool $include_responses Whether to render the Responses tabpanel.
-	 *                                Off when re-rendering for an open builder:
-	 *                                the summary is a per-form aggregate query
-	 *                                and nothing about it can have changed.
+	 * @param int    $form_id           The form to build, or 0 for a new one.
+	 * @param bool   $include_responses Whether to render the Responses tabpanel.
+	 *                                  Off when re-rendering for an open builder:
+	 *                                  the summary is a per-form aggregate query
+	 *                                  and nothing about it can have changed.
+	 * @param string $template          Starter template slug to prefill a new
+	 *                                  form from. Ignored for a saved form, and
+	 *                                  nothing is persisted until the user saves.
 	 */
-	public static function render_builder( int $form_id, bool $include_responses = true ): void {
+	public static function render_builder( int $form_id, bool $include_responses = true, string $template = '' ): void {
 		$form = $form_id ? Form::get( $form_id ) : null;
+		// A starter template only ever seeds an unsaved builder.
+		$starter = ( null === $form && '' !== $template ) ? Templates::get( $template ) : null;
 		// Whether a saved form exists to show a Responses tab for; computed
 		// once so PHPStan doesn't need to re-derive nullability at each use.
 		$has_saved_form = null !== $form;
 
-		$title             = $form ? $form->title : '';
+		$title             = $form ? $form->title : ( $starter ? $starter['title'] : '' );
 		$description       = $form ? ( $form->description ?? '' ) : '';
 		$slug              = $form ? $form->slug : '';
 		$success_message   = $form ? $form->success_message : __( 'Thank you for your registration.', 'localform' );
@@ -322,7 +404,7 @@ class Admin {
 
 		$show_event_card   = $form ? (bool) ( $form->show_event_card ?? 1 ) : true;
 		$status            = $form ? $form->status : 'publish';
-		$fields            = $form ? $form->fields : [];
+		$fields            = $form ? $form->fields : ( $starter ? Templates::fields( $template ) : [] );
 		$max_submissions   = $form ? ( $form->max_submissions ?? '' ) : '';
 		$closed_message    = $form ? ( $form->closed_message ?? '' ) : '';
 		// datetime-local inputs expect "Y-m-d\TH:i".
@@ -537,7 +619,7 @@ class Admin {
 
 								<div class="localform-title-card">
 								<input type="text" name="title" id="localform_title_card" value="<?php echo esc_attr( $title ); ?>" placeholder="<?php esc_attr_e( 'Form title', 'localform' ); ?>" required>
-								<textarea name="description" id="localform_description" class="localform-description-input" rows="2" placeholder="<?php esc_attr_e( 'Form description', 'localform' ); ?>"><?php echo esc_textarea( $description ); ?></textarea>
+								<textarea name="description" id="localform_description" class="localform-description-input" data-richtext="minimal" rows="2" placeholder="<?php esc_attr_e( 'Form description', 'localform' ); ?>"><?php echo esc_textarea( $description ); ?></textarea>
 								</div>
 
 								<div class="localform-fields-list">
@@ -547,9 +629,14 @@ class Admin {
 								</div>
 
 								<div class="localform-add-question-bar">
-									<button type="button" class="localform-add-question-btn" title="<?php esc_attr_e( 'Add question', 'localform' ); ?>">
-										<span class="dashicons dashicons-plus"></span>
-									</button>
+									<div class="localform-add-question-wrap">
+										<button type="button" class="localform-add-question-btn" title="<?php esc_attr_e( 'Add question', 'localform' ); ?>" aria-haspopup="true" aria-expanded="false">
+											<span class="dashicons dashicons-plus"></span>
+										</button>
+										<!-- Filled in on click: the free plugin adds a question straight
+										     away, add-ons (Pro's field templates) turn this into a menu. -->
+										<div class="localform-add-menu" role="menu"></div>
+									</div>
 								</div>
 
 								<!-- Floating toolbar (Google Forms hallmark) -->
@@ -639,7 +726,7 @@ class Admin {
 							</p>
 							<p>
 								<label for="localform_success_message"><?php esc_html_e( 'Success message', 'localform' ); ?></label>
-								<textarea name="success_message" id="localform_success_message" rows="3" placeholder="<?php esc_attr_e( 'Message shown after successful submission', 'localform' ); ?>"><?php echo esc_textarea( $success_message ); ?></textarea>
+								<textarea name="success_message" id="localform_success_message" data-richtext="1" rows="3" placeholder="<?php esc_attr_e( 'Message shown after successful submission', 'localform' ); ?>"><?php echo esc_textarea( $success_message ); ?></textarea>
 							</p>
 							<p class="localform-advanced-setting">
 								<label for="localform_webhook_url"><?php esc_html_e( 'Webhook URL', 'localform' ); ?></label>
@@ -704,7 +791,7 @@ class Admin {
 							</p>
 							<p>
 								<label for="localform_closed_message"><?php esc_html_e( 'Closed message', 'localform' ); ?></label>
-								<textarea name="closed_message" id="localform_closed_message" rows="2" placeholder="<?php esc_attr_e( 'Shown instead of the form when registration is closed or full.', 'localform' ); ?>"><?php echo esc_textarea( $closed_message ); ?></textarea>
+								<textarea name="closed_message" id="localform_closed_message" data-richtext="1" rows="2" placeholder="<?php esc_attr_e( 'Shown instead of the form when registration is closed or full.', 'localform' ); ?>"><?php echo esc_textarea( $closed_message ); ?></textarea>
 								<span class="description"><?php esc_html_e( 'Leave empty to use the default messages.', 'localform' ); ?></span>
 							</p>
 						</div>
@@ -849,6 +936,7 @@ class Admin {
 			]
 		);
 
+		$is_consent     = 'consent' === $field['type'];
 		$is_text_block  = 'text_block' === $field['type'];
 		$is_image_block = 'image_block' === $field['type'];
 		$is_section     = 'section' === $field['type'];
@@ -906,9 +994,21 @@ class Admin {
 						<input type="text" name="fields[<?php echo esc_attr( $field['id'] ); ?>][placeholder]" value="<?php echo esc_attr( $field['placeholder'] ); ?>" placeholder="<?php esc_attr_e( 'Placeholder text', 'localform' ); ?>">
 					</div>
 
-<?php if ( $is_text_block || $is_section ) : ?>
+<?php if ( $is_text_block || $is_section || $is_consent ) : ?>
 					<div class="localform-field-row localform-field-row--content">
-						<textarea name="fields[<?php echo esc_attr( $field['id'] ); ?>][content]" rows="4" placeholder="<?php echo esc_attr( $is_section ? __( 'Section description (optional)', 'localform' ) : __( 'Write your text here…', 'localform' ) ); ?>"><?php echo esc_textarea( $field['content'] ); ?></textarea>
+						<?php
+						if ( $is_section ) {
+							$content_placeholder = __( 'Section description (optional)', 'localform' );
+						} elseif ( $is_consent ) {
+							$content_placeholder = __( 'I agree that my answers are stored on this site.', 'localform' );
+						} else {
+							$content_placeholder = __( 'Write your text here…', 'localform' );
+						}
+						?>
+						<textarea name="fields[<?php echo esc_attr( $field['id'] ); ?>][content]" data-richtext="1" rows="<?php echo $is_consent ? 2 : 4; ?>" placeholder="<?php echo esc_attr( $content_placeholder ); ?>"><?php echo esc_textarea( $field['content'] ); ?></textarea>
+						<?php if ( $is_consent ) : ?>
+							<p class="description"><?php esc_html_e( 'Shown next to the tick box. Links are allowed - point one at your privacy policy.', 'localform' ); ?></p>
+						<?php endif; ?>
 						</div>
 					<?php endif; ?>
 
@@ -968,7 +1068,7 @@ class Admin {
 								<span class="localform-range-sep">–</span>
 								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][rating_max]" value="<?php echo esc_attr( (string) ( $field['rating_max'] ?? 5 ) ); ?>" min="1" max="10" step="1">
 							</div>
-							<select name="fields[<?php echo esc_attr( $field['id'] ); ?>][rating_style]">
+							<select name="fields[<?php echo esc_attr( $field['id'] ); ?>][rating_style]" aria-label="<?php esc_attr_e( 'Rating style', 'localform' ); ?>">
 								<option value="numbers" <?php selected( $field['rating_style'] ?? 'numbers', 'numbers' ); ?>><?php esc_html_e( 'Numbers', 'localform' ); ?></option>
 								<option value="stars" <?php selected( $field['rating_style'] ?? 'numbers', 'stars' ); ?>><?php esc_html_e( 'Stars', 'localform' ); ?></option>
 							</select>
@@ -1046,6 +1146,25 @@ class Admin {
 		$data_fields = $form ? array_filter( $form->fields, fn( $field ) => ! in_array( $field['type'], Form::static_field_types(), true ) ) : [];
 
 		$tab_base = admin_url( 'admin.php?page=localform-submissions&form_id=' . $form_id );
+
+		/**
+		 * Filters the extra columns shown in the responses table.
+		 *
+		 * Each entry is a column header keyed by a slug, appended after the
+		 * form's own questions and before Date. Fill the cells by answering
+		 * `localform_submission_column` with the same slug.
+		 *
+		 * The submissions on screen are passed too, so an add-on whose column
+		 * comes from a table of its own can load a whole screenful in one
+		 * query instead of one per row.
+		 *
+		 * @since 2.4.0
+		 *
+		 * @param array<string, string> $columns     Column headers keyed by slug.
+		 * @param object|null           $form        The form being listed, or null when none is selected.
+		 * @param array                 $submissions The submissions on screen.
+		 */
+		$extra_columns = $form ? (array) apply_filters( 'localform_submission_columns', [], $form, $submissions ) : [];
 		?>
 		<div class="wrap localform-admin-page">
 			<?php self::render_brand_strip(); ?>
@@ -1091,6 +1210,9 @@ class Admin {
 								<?php foreach ( $data_fields as $field ) : ?>
 									<th><?php echo esc_html( $field['label'] ); ?></th>
 								<?php endforeach; ?>
+								<?php foreach ( $extra_columns as $extra_label ) : ?>
+									<th><?php echo esc_html( $extra_label ); ?></th>
+								<?php endforeach; ?>
 								<th><?php esc_html_e( 'Date', 'localform' ); ?></th>
 								<th><?php esc_html_e( 'Actions', 'localform' ); ?></th>
 							</tr>
@@ -1104,6 +1226,29 @@ class Admin {
 										<?php
 										$value = $submission->data[ $field['name'] ] ?? '';
 										echo wp_kses_post( self::format_field_value( $value, $field, $submission ) );
+										?>
+									</td>
+								<?php endforeach; ?>
+								<?php foreach ( array_keys( $extra_columns ) as $extra_key ) : ?>
+									<td>
+										<?php
+										/**
+										 * Filters one cell of an add-on's column in the responses table.
+										 *
+										 * The same escaping contract as
+										 * `localform_format_field_value`: the
+										 * return value is echoed through
+										 * `wp_kses_post()`, so return escaped
+										 * text or simple markup.
+										 *
+										 * @since 2.4.0
+										 *
+										 * @param string $content    Cell content so far (empty by default).
+										 * @param string $column     Column slug, as registered.
+										 * @param object $submission The submission record (data already decoded).
+										 * @param object $form       The form being listed.
+										 */
+										echo wp_kses_post( (string) apply_filters( 'localform_submission_column', '', $extra_key, $submission, $form ) );
 										?>
 									</td>
 								<?php endforeach; ?>
@@ -1468,7 +1613,7 @@ class Admin {
 					</p>
 					<p>
 						<label for="localform_default_success_message"><?php esc_html_e( 'Default success message', 'localform' ); ?></label>
-						<textarea id="localform_default_success_message" name="localform_settings[default_success_message]" rows="3" class="widefat" placeholder="<?php esc_attr_e( 'Thank you for your registration.', 'localform' ); ?>"><?php echo esc_textarea( $settings['default_success_message'] ?? '' ); ?></textarea>
+						<textarea id="localform_default_success_message" name="localform_settings[default_success_message]" data-richtext="1" rows="3" class="widefat" placeholder="<?php esc_attr_e( 'Thank you for your registration.', 'localform' ); ?>"><?php echo esc_textarea( $settings['default_success_message'] ?? '' ); ?></textarea>
 						<span class="description"><?php esc_html_e( 'Shown after a successful submission when no per-form message is configured.', 'localform' ); ?></span>
 					</p>
 				</div>
@@ -1485,6 +1630,21 @@ class Admin {
 							<?php esc_html_e( 'Light mode by default', 'localform' ); ?>
 						</label>
 						<span class="description"><?php esc_html_e( 'Hides the webhook URL, the redirect URL and the custom fields in the form editor, for every form that has not set its own preference. Each form can switch light mode on or off in its General settings.', 'localform' ); ?></span>
+					</p>
+				</div>
+			</div>
+
+			<div class="localform-settings-card" id="localform-section-review-request">
+				<h3><?php esc_html_e( 'Feedback', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<p>
+						<?php // Paired hidden field: tells sanitize() the toggle was submitted, even unchecked. ?>
+						<input type="hidden" name="localform_settings[review_requests_enabled]" value="0">
+						<label class="localform-toggle" for="localform_review_requests_enabled">
+							<input type="checkbox" class="localform-switch-input" id="localform_review_requests_enabled" name="localform_settings[review_requests_enabled]" value="1" <?php checked( Settings::review_requests_enabled() ); ?>>
+							<?php esc_html_e( 'Ask for a review on WordPress.org', 'localform' ); ?>
+						</label>
+						<span class="description"><?php esc_html_e( 'Shows one dismissible notice on the Forms and Responses screens once this site has collected 25 responses, and keeps a "Rate LocalForm" link on the Plugins row. Switch it off and LocalForm never asks. Nothing is sent anywhere either way - the link opens WordPress.org in your browser.', 'localform' ); ?></span>
 					</p>
 				</div>
 			</div>
@@ -1858,7 +2018,7 @@ class Admin {
 					</p>
 					<p>
 						<label for="localform_footer_text"><?php esc_html_e( 'Footer Content', 'localform' ); ?></label>
-						<textarea id="localform_footer_text" name="localform_settings[footer_text]" rows="3" class="widefat"><?php echo esc_textarea( $settings['footer_text'] ?? '' ); ?></textarea>
+						<textarea id="localform_footer_text" name="localform_settings[footer_text]" data-richtext="1" rows="3" class="widefat"><?php echo esc_textarea( $settings['footer_text'] ?? '' ); ?></textarea>
 						<span class="description"><?php esc_html_e( 'Shown at the bottom of every form. HTML is allowed, e.g. links to your privacy policy.', 'localform' ); ?></span>
 					</p>
 				</div>
@@ -2074,7 +2234,7 @@ class Admin {
 		// below therefore starts from sanitized input; Form::save() applies the
 		// stricter per-column rules (sanitize_key, esc_url_raw, absint, ...) on
 		// top of that.
-		$post = Security::sanitize_request( wp_unslash( $_POST ), '', [ 'content', 'success_message', 'closed_message' ] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above.
+		$post = Security::sanitize_request( wp_unslash( $_POST ), '', Form::RICH_TEXT_KEYS ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above.
 
 		$form_id = isset( $post['form_id'] ) ? (int) $post['form_id'] : 0;
 
@@ -2455,6 +2615,7 @@ function localform_admin_field_label( string $type ): string {
 		'radio'       => __( 'Single Choice', 'localform' ),
 		'number'      => __( 'Number', 'localform' ),
 		'checkbox'    => __( 'Checkbox', 'localform' ),
+		'consent'     => __( 'Consent', 'localform' ),
 		'date'        => __( 'Date', 'localform' ),
 		'date_range'  => __( 'Date Range', 'localform' ),
 		'rating'      => __( 'Rating', 'localform' ),

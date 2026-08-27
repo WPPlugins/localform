@@ -20,6 +20,23 @@ namespace LocalForm;
 
 class Form {
 
+	/**
+	 * Form keys written through a rich-text editor in the admin, and therefore
+	 * kept as their safe HTML subset (wp_kses_post) rather than flattened to
+	 * plain text when a request is sanitized.
+	 *
+	 * Every path that writes a form names this list - the builder's own save
+	 * in Admin::save_form(), and Backup::import(), which is also what the
+	 * save-form ability goes through - so a form that was typed and a form
+	 * that was imported agree on what survives. Nothing a visitor submits is
+	 * ever sanitized against it: Submission_Handler passes no rich-text keys
+	 * at all, so an answer can never arrive as markup. Each of these is
+	 * escaped with wp_kses_post() again on output.
+	 *
+	 * @var list<string>
+	 */
+	public const RICH_TEXT_KEYS = [ 'description', 'content', 'success_message', 'closed_message' ];
+
 	public static function table(): string {
 		global $wpdb;
 		return $wpdb->prefix . LOCALFORM_TABLE_FORMS;
@@ -108,7 +125,7 @@ class Form {
 
 		$fields = [
 			'title'             => sanitize_text_field( $data['title'] ?? '' ),
-			'description'       => sanitize_textarea_field( $data['description'] ?? '' ),
+			'description'       => wp_kses_post( $data['description'] ?? '' ),
 			'slug'              => sanitize_title( $data['slug'] ?? '' ),
 			'fields'            => wp_json_encode( self::sanitize_fields( (array) ( $data['fields'] ?? [] ) ) ),
 			'success_message'   => wp_kses_post( $data['success_message'] ?? __( 'Thank you for your registration.', 'localform' ) ),
@@ -332,30 +349,34 @@ class Form {
 	 *               'not_open', 'closed', 'full', or null when open.
 	 */
 	public static function is_accepting( object $form ): array {
-		$now = current_time( 'mysql' );
+		$now       = current_time( 'mysql' );
+		$accepting = [ 'open' => true, 'reason' => null ];
 
 		if ( ! empty( $form->registration_opens ) && $now < $form->registration_opens ) {
-			return [ 'open' => false, 'reason' => 'not_open' ];
-		}
-
-		if ( ! empty( $form->registration_closes ) && $now >= $form->registration_closes ) {
-			return [ 'open' => false, 'reason' => 'closed' ];
-		}
-
-		if ( ! empty( $form->max_submissions ) && ! empty( $form->save_submissions )
+			$accepting = [ 'open' => false, 'reason' => 'not_open' ];
+		} elseif ( ! empty( $form->registration_closes ) && $now >= $form->registration_closes ) {
+			$accepting = [ 'open' => false, 'reason' => 'closed' ];
+		} elseif ( ! empty( $form->max_submissions ) && ! empty( $form->save_submissions )
 			&& Submission::count_by_form( (int) $form->id ) >= (int) $form->max_submissions ) {
-			return [ 'open' => false, 'reason' => 'full' ];
+			$accepting = [ 'open' => false, 'reason' => 'full' ];
 		}
 
 		/**
 		 * Filters whether a form is currently accepting submissions.
+		 *
+		 * The filter has the final say, including over the checks above: it
+		 * runs whatever they decided, so a callback can reopen a form core
+		 * closed as well as close one core left open. That matters for a rule
+		 * core cannot know about - an add-on that only counts registrations
+		 * somebody actually paid for, say, where core's own count of stored
+		 * responses is the wrong number to compare against the maximum.
 		 *
 		 * @since 0.6.0
 		 *
 		 * @param array  $accepting ['open' => bool, 'reason' => string|null].
 		 * @param object $form      The form record.
 		 */
-		return (array) apply_filters( 'localform_is_accepting', [ 'open' => true, 'reason' => null ], $form );
+		return (array) apply_filters( 'localform_is_accepting', $accepting, $form );
 	}
 
 	/**
@@ -470,7 +491,7 @@ class Form {
 				'required'    => $is_static ? false : ! empty( $field['required'] ),
 				'placeholder' => sanitize_text_field( $field['placeholder'] ?? '' ),
 				'options'     => isset( $field['options'] ) ? array_map( 'sanitize_text_field', (array) $field['options'] ) : [],
-				'content'     => in_array( $type, [ 'text_block', 'section' ], true ) ? wp_kses_post( $field['content'] ?? '' ) : '',
+				'content'     => in_array( $type, [ 'text_block', 'section', 'consent' ], true ) ? wp_kses_post( $field['content'] ?? '' ) : '',
 				'images'      => 'image_block' === $type ? array_values( array_unique( array_filter( array_map( 'absint', (array) ( $field['images'] ?? [] ) ) ) ) ) : [],
 				// Order is derived from array position, not trusted client input.
 				'order'       => $order++,
@@ -524,7 +545,7 @@ class Form {
 	}
 
 	public static function allowed_field_types(): array {
-		$types = [ 'text', 'email', 'phone', 'dropdown', 'radio', 'number', 'checkbox', 'date', 'date_range', 'rating', 'textarea', 'text_block', 'image_block', 'section' ];
+		$types = [ 'text', 'email', 'phone', 'dropdown', 'radio', 'number', 'checkbox', 'consent', 'date', 'date_range', 'rating', 'textarea', 'text_block', 'image_block', 'section' ];
 
 		/**
 		 * Filters the list of field types available in the form builder.

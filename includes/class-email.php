@@ -225,10 +225,58 @@ class Email {
 		];
 
 		foreach ( $data as $name => $value ) {
-			$tokens[ '{' . $name . '}' ] = is_array( $value ) ? implode( ', ', $value ) : (string) $value;
+			$tokens[ '{' . $name . '}' ] = self::display_value( $name, $value, $form );
 		}
 
 		return strtr( $text, $tokens );
+	}
+
+	/**
+	 * One submitted value as it should read in an email.
+	 *
+	 * A field type whose stored value is an internal handle rather than
+	 * something a person wrote - Pro's file upload stores an opaque token -
+	 * has to be given the chance to say what it wants shown, or the email
+	 * prints the handle. That matters beyond tidiness: an upload token is
+	 * the only thing standing between the stored file and anyone holding a
+	 * copy of the email, on a server that does not honour the storage
+	 * directory's .htaccess.
+	 *
+	 * @param string $name  Field name.
+	 * @param mixed  $value Stored value.
+	 * @param object $form  The form record.
+	 * @return string Display value, flattened to a single line.
+	 */
+	private static function display_value( string $name, $value, object $form ): string {
+		$field = null;
+
+		foreach ( $form->fields as $candidate ) {
+			if ( ( $candidate['name'] ?? '' ) === $name ) {
+				$field = $candidate;
+				break;
+			}
+		}
+
+		/**
+		 * Filters how a single submitted value reads in a notification email.
+		 *
+		 * Return a string to replace the stored value. `$field` is null for a
+		 * value with no matching field left on the form.
+		 *
+		 * @since 2.4.0
+		 *
+		 * @param string|null $display Replacement text, or null for the stored value.
+		 * @param mixed       $value   Stored value.
+		 * @param array|null  $field   Sanitized field definition, or null.
+		 * @param object      $form    The form record.
+		 */
+		$display = apply_filters( 'localform_email_field_value', null, $value, $field, $form );
+
+		if ( is_string( $display ) ) {
+			return $display;
+		}
+
+		return is_array( $value ) ? implode( ', ', $value ) : (string) $value;
 	}
 
 	/**
@@ -242,10 +290,7 @@ class Email {
 				continue;
 			}
 
-			$value = $data[ $field['name'] ] ?? '';
-			if ( is_array( $value ) ) {
-				$value = implode( ', ', $value );
-			}
+			$value = self::display_value( $field['name'], $data[ $field['name'] ] ?? '', $form );
 
 			$lines[] = ( $field['label'] ?: $field['name'] ) . ': ' . $value;
 		}

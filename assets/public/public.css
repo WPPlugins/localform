@@ -113,13 +113,33 @@
   color: var(--lf-text);
 }
 
+/* Written in the builder's rich-text editor, so it arrives as real markup
+   (wpautop'd) rather than a run of newlines - hence blocks to space rather
+   than white-space: pre-line. */
 .localform-form-description {
   margin: 10px 0 0;
   font-size: 0.95rem;
   line-height: 1.5;
   color: var(--lf-text);
   opacity: 0.75;
-  white-space: pre-line;
+}
+
+.localform-form-description > *:first-child {
+  margin-top: 0;
+}
+
+.localform-form-description > *:last-child {
+  margin-bottom: 0;
+}
+
+.localform-form-description p {
+  margin: 0 0 0.75em;
+}
+
+.localform-form-description ul,
+.localform-form-description ol {
+  margin: 0 0 0.75em;
+  padding-left: 1.5em;
 }
 
 /* Event facts: a quiet band inside the form card, above the first question -
@@ -369,6 +389,22 @@
   cursor: pointer;
 }
 
+/* A consent statement is a sentence, not an option label, so it wraps and the
+   tick box stays aligned to its first line. */
+.localform-consent-label {
+  align-items: flex-start;
+}
+
+.localform-consent-label input[type="checkbox"] {
+  flex: 0 0 auto;
+  margin-top: 0.125rem;
+}
+
+.localform-consent-text a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .localform-rating {
   display: flex;
   flex-wrap: wrap;
@@ -553,6 +589,31 @@
   border: 1px solid #ffb3b3;
 }
 
+/* The success message is written in the builder's rich-text editor, so it can
+   arrive as paragraphs, a list, or a link to a ticket. */
+.localform-messages > *:first-child {
+  margin-top: 0;
+}
+
+.localform-messages > *:last-child {
+  margin-bottom: 0;
+}
+
+.localform-messages p {
+  margin: 0 0 0.75em;
+}
+
+.localform-messages ul,
+.localform-messages ol {
+  margin: 0 0 0.75em;
+  padding-left: 1.5em;
+  font-weight: 400;
+}
+
+.localform-messages a {
+  color: inherit;
+}
+
 .localform-messages.localform-processing {
   display: block;
   background: #f3f2f1;
@@ -601,6 +662,18 @@
 
 .localform-closed-notice .localform-form-title {
   margin: 0 0 0.75rem;
+}
+
+.localform-closed-message > *:first-child {
+  margin-top: 0;
+}
+
+.localform-closed-message > *:last-child {
+  margin-bottom: 0;
+}
+
+.localform-closed-message p {
+  margin: 0 0 0.75em;
 }
 
 .localform-footer {

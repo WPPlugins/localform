@@ -20,6 +20,7 @@
       radio: "marker",
       number: "editor-ol",
       checkbox: "yes-alt",
+      consent: "privacy",
       date: "calendar-alt",
       date_range: "calendar",
       rating: "star-filled",
@@ -110,14 +111,16 @@
       );
     }
 
-    function renderContentField(fieldId, value) {
+    function renderContentField(fieldId, value, placeholder) {
       return (
         '<div class="localform-field-row localform-field-row--content">' +
         '<textarea name="fields[' +
         fieldId +
-        '][content]" rows="4" placeholder="' +
+        // richtext.js picks this up on its own once the row is in the DOM.
+        '][content]" data-richtext="1" rows="4" placeholder="' +
         escapeHtml(
-          localform_admin.strings.content_placeholder ||
+          placeholder ||
+            localform_admin.strings.content_placeholder ||
             "Write your text here...",
         ) +
         '">' +
@@ -170,7 +173,9 @@
         "</div>" +
         '<select name="fields[' +
         fieldId +
-        '][rating_style]">' +
+        '][rating_style]" aria-label="' +
+        escapeHtml(localform_admin.strings.rating_style || "Rating style") +
+        '">' +
         '<option value="numbers"' +
         (style !== "stars" ? " selected" : "") +
         ">" +
@@ -359,6 +364,25 @@
       $card[0].scrollIntoView({ block: "center", behavior: "smooth" });
     }
 
+    var typeMenuSeq = 0;
+
+    // Every enhanced picker parks its own closer here, so the document-level
+    // handlers can shut one without knowing how it is wired.
+    function closeAllTypeMenus($except) {
+      $(".localform-type-menu.is-open").each(function () {
+        var $menu = $(this);
+        if ($except && $menu.is($except)) {
+          return;
+        }
+        var close = $menu.data("lfCloseTypeMenu");
+        if (close) {
+          close(false);
+        } else {
+          $menu.removeClass("is-open");
+        }
+      });
+    }
+
     // Replace the native type <select> with an icon-based dropdown.
     // The select stays (hidden) as the source of truth for saving.
     function enhanceTypeSelect($card) {
@@ -369,24 +393,154 @@
       }
       $wrap.addClass("localform-type-enhanced");
 
+      var strings = localform_admin.strings;
+      var listId = "localform-type-list-" + ++typeMenuSeq;
+      var searchLabel = strings.search_types || "Search types";
+
       var $trigger = $(
         '<button type="button" class="localform-type-trigger" aria-haspopup="listbox" aria-expanded="false"></button>',
       );
-      var $menu = $('<div class="localform-type-menu" role="listbox"></div>');
+      var $menu = $('<div class="localform-type-menu"></div>');
+      // Focus stays here while the menu is open; the options are pointed at
+      // with aria-activedescendant rather than being focused themselves.
+      var $search = $(
+        '<input type="search" class="localform-type-search" role="combobox" ' +
+          'aria-autocomplete="list" aria-expanded="false" autocomplete="off" ' +
+          'aria-controls="' +
+          listId +
+          '" placeholder="' +
+          escapeHtml(searchLabel) +
+          '" aria-label="' +
+          escapeHtml(searchLabel) +
+          '">',
+      );
+      var $list = $(
+        '<div class="localform-type-list" role="listbox" id="' + listId + '"></div>',
+      );
+      var $empty = $(
+        '<p class="localform-type-empty" hidden>' +
+          escapeHtml(strings.no_matching_types || "No matching types") +
+          "</p>",
+      );
 
-      Object.keys(fieldTypes).forEach(function (type) {
-        $menu.append(
-          '<button type="button" class="localform-type-option" role="option" data-type="' +
-            type +
+      var options = Object.keys(fieldTypes).map(function (type, i) {
+        var id = listId + "-opt-" + i;
+        var $option = $(
+          '<div class="localform-type-option" role="option" aria-selected="false" id="' +
+            id +
+            '" data-type="' +
+            escapeHtml(type) +
             '">' +
             typeIcon(type) +
             '<span class="localform-type-option-label">' +
             escapeHtml(fieldTypes[type]) +
             "</span>" +
             '<span class="dashicons dashicons-yes localform-type-check"></span>' +
-            "</button>",
+            "</div>",
         );
+        $list.append($option);
+        return {
+          type: type,
+          id: id,
+          $el: $option,
+          // Slugs are matched alongside labels, so "date_range" finds the
+          // date range type even when the label reads differently. Both the
+          // raw slug and its spaced form are held, so either spelling hits.
+          haystack: (
+            fieldTypes[type] +
+            " " +
+            type +
+            " " +
+            type.replace(/_/g, " ")
+          ).toLowerCase(),
+        };
       });
+
+      var visible = options.slice();
+      var activeIndex = -1;
+
+      function scrollActiveIntoView($el) {
+        var el = $el[0];
+        var box = $list[0];
+        if (!el || !box) {
+          return;
+        }
+        if (el.offsetTop < box.scrollTop) {
+          box.scrollTop = el.offsetTop;
+        } else if (
+          el.offsetTop + el.offsetHeight >
+          box.scrollTop + box.clientHeight
+        ) {
+          box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight;
+        }
+      }
+
+      function setActive(index) {
+        activeIndex = index;
+        options.forEach(function (option) {
+          option.$el.removeClass("is-active");
+        });
+        if (index >= 0 && visible[index]) {
+          visible[index].$el.addClass("is-active");
+          $search.attr("aria-activedescendant", visible[index].id);
+          scrollActiveIntoView(visible[index].$el);
+        } else {
+          $search.removeAttr("aria-activedescendant");
+        }
+      }
+
+      function applyFilter(query) {
+        var needle = $.trim(query || "").toLowerCase();
+        visible = [];
+        options.forEach(function (option) {
+          var hit = needle === "" || option.haystack.indexOf(needle) !== -1;
+          option.$el.prop("hidden", !hit);
+          if (hit) {
+            visible.push(option);
+          }
+        });
+        $empty.prop("hidden", visible.length > 0);
+        setActive(visible.length ? 0 : -1);
+      }
+
+      function openMenu() {
+        $(".localform-field-menu.is-open").removeClass("is-open");
+        closeAllTypeMenus($menu);
+        $menu.addClass("is-open");
+        $trigger.attr("aria-expanded", "true");
+        $search.attr("aria-expanded", "true").val("");
+        applyFilter("");
+        // Opening lands on the type the field already is, so Enter straight
+        // away changes nothing.
+        var current = $select.val();
+        for (var i = 0; i < visible.length; i++) {
+          if (visible[i].type === current) {
+            setActive(i);
+            break;
+          }
+        }
+        $search.trigger("focus");
+      }
+
+      function closeMenu(returnFocus) {
+        if (!$menu.hasClass("is-open")) {
+          return;
+        }
+        $menu.removeClass("is-open");
+        $trigger.attr("aria-expanded", "false");
+        $search.attr("aria-expanded", "false");
+        setActive(-1);
+        if (returnFocus) {
+          $trigger.trigger("focus");
+        }
+      }
+
+      $menu.data("lfCloseTypeMenu", closeMenu);
+
+      function choose(type) {
+        $select.val(type).trigger("change");
+        closeMenu(true);
+      }
 
       function syncTrigger() {
         var type = $select.val();
@@ -397,28 +551,79 @@
             "</span>" +
             '<span class="dashicons dashicons-arrow-down-alt2 localform-type-caret"></span>',
         );
-        $menu.find(".localform-type-option").each(function () {
-          $(this).toggleClass("is-selected", $(this).data("type") === type);
+        options.forEach(function (option) {
+          var selected = option.type === type;
+          option.$el.toggleClass("is-selected", selected);
+          option.$el.attr("aria-selected", selected ? "true" : "false");
         });
       }
 
       $trigger.on("click", function (e) {
         e.stopPropagation();
-        $(".localform-field-menu.is-open").removeClass("is-open");
-        $(".localform-type-menu.is-open").not($menu).removeClass("is-open");
-        $menu.toggleClass("is-open");
-        $trigger.attr(
-          "aria-expanded",
-          $menu.hasClass("is-open") ? "true" : "false",
-        );
+        if ($menu.hasClass("is-open")) {
+          closeMenu(false);
+        } else {
+          openMenu();
+        }
       });
 
-      $menu.on("click", ".localform-type-option", function () {
-        $select.val($(this).data("type")).trigger("change");
-        $menu.removeClass("is-open");
-        $trigger.attr("aria-expanded", "false");
+      $trigger.on("keydown", function (e) {
+        if (e.key === "ArrowDown" && !$menu.hasClass("is-open")) {
+          e.preventDefault();
+          openMenu();
+        }
       });
 
+      // The document handler closes every open menu, so clicks inside this
+      // one must not reach it.
+      $menu.on("click", function (e) {
+        e.stopPropagation();
+      });
+
+      $list.on("click", ".localform-type-option", function () {
+        choose($(this).attr("data-type"));
+      });
+
+      $search.on("input", function () {
+        applyFilter($(this).val());
+      });
+
+      $search.on("keydown", function (e) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (visible.length) {
+            setActive((activeIndex + 1) % visible.length);
+          }
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (visible.length) {
+            setActive((activeIndex <= 0 ? visible.length : activeIndex) - 1);
+          }
+        } else if (e.key === "Home") {
+          if (visible.length) {
+            e.preventDefault();
+            setActive(0);
+          }
+        } else if (e.key === "End") {
+          if (visible.length) {
+            e.preventDefault();
+            setActive(visible.length - 1);
+          }
+        } else if (e.key === "Enter") {
+          // The builder is one big form - Enter here must never submit it.
+          e.preventDefault();
+          if (activeIndex >= 0 && visible[activeIndex]) {
+            choose(visible[activeIndex].type);
+          }
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeMenu(true);
+        } else if (e.key === "Tab") {
+          closeMenu(false);
+        }
+      });
+
+      $menu.append($search).append($list).append($empty);
       $select.on("change", syncTrigger);
       $wrap.append($trigger).append($menu);
       syncTrigger();
@@ -522,6 +727,7 @@
         var isTextBlock = newType === "text_block";
         var isImageBlock = newType === "image_block";
         var isSection = newType === "section";
+        var isConsent = newType === "consent";
         var isStatic = isTextBlock || isImageBlock || isSection;
         var isNumber = newType === "number";
         var isRating = newType === "rating";
@@ -553,9 +759,15 @@
           $options.remove();
         }
 
-        if ((isTextBlock || isSection) && !$content.length) {
-          $body.append(renderContentField(fieldId, ""));
-        } else if (!isTextBlock && !isSection && $content.length) {
+        if ((isTextBlock || isSection || isConsent) && !$content.length) {
+          $body.append(
+            renderContentField(
+              fieldId,
+              "",
+              isConsent ? localform_admin.strings.consent_placeholder : "",
+            ),
+          );
+        } else if (!isTextBlock && !isSection && !isConsent && $content.length) {
           $content.remove();
         }
 
@@ -681,15 +893,110 @@
 
     $(document).on("click", function () {
       $(".localform-field-menu.is-open").removeClass("is-open");
-      $(".localform-type-menu.is-open").removeClass("is-open");
-      $('.localform-type-trigger[aria-expanded="true"]').attr(
-        "aria-expanded",
-        "false",
-      );
+      closeAllTypeMenus();
+      closeAddMenu();
     });
 
-    $builder.find(".localform-add-question-btn").on("click", function () {
-      addField("text");
+    // The "+" under the last question. On its own it adds a blank question,
+    // which is all the free plugin has to offer. Add-ons (Pro's field
+    // templates) register extra ways to add one on window.localformAddMenu:
+    //   { label, description, icon, onSelect }         - a single entry, or
+    //   { render: function ($menu, close, addField) }  - a group of them.
+    // As soon as there is anything registered the button opens a menu whose
+    // first entry is the blank question, so nothing is buried by an add-on.
+    var $addWrap = $builder.find(".localform-add-question-wrap");
+    var $addBtn = $builder.find(".localform-add-question-btn");
+    var $addMenu = $addWrap.find(".localform-add-menu");
+
+    function addMenuEntries() {
+      return Array.isArray(window.localformAddMenu)
+        ? window.localformAddMenu
+        : [];
+    }
+
+    function closeAddMenu() {
+      $addMenu.removeClass("is-open").empty();
+      $addBtn.attr("aria-expanded", "false");
+    }
+
+    function addMenuItem(label, description, icon, onSelect) {
+      var $item = $(
+        '<button type="button" class="localform-add-menu-item" role="menuitem">' +
+          '<span class="dashicons dashicons-' +
+          (icon || "plus-alt2") +
+          '"></span>' +
+          '<span class="localform-add-menu-text">' +
+          "<span>" +
+          escapeHtml(label) +
+          "</span>" +
+          (description ? "<small>" + escapeHtml(description) + "</small>" : "") +
+          "</span>" +
+          "</button>",
+      );
+
+      $item.on("click", function () {
+        closeAddMenu();
+        onSelect();
+      });
+
+      return $item;
+    }
+
+    function openAddMenu(entries) {
+      $addMenu.empty().append(
+        addMenuItem(
+          localform_admin.strings.new_question || "New question",
+          "",
+          "plus-alt2",
+          function () {
+            addField("text");
+          },
+        ),
+      );
+
+      entries.forEach(function (entry) {
+        if (typeof entry.render === "function") {
+          entry.render($addMenu, closeAddMenu, addField);
+          return;
+        }
+        if (entry.label && typeof entry.onSelect === "function") {
+          $addMenu.append(
+            addMenuItem(
+              entry.label,
+              entry.description,
+              entry.icon,
+              entry.onSelect,
+            ),
+          );
+        }
+      });
+
+      $addMenu.addClass("is-open");
+      $addBtn.attr("aria-expanded", "true");
+    }
+
+    $addBtn.on("click", function (e) {
+      e.stopPropagation();
+
+      var entries = addMenuEntries();
+
+      if (!entries.length || !$addMenu.length) {
+        addField("text");
+        return;
+      }
+
+      if ($addMenu.hasClass("is-open")) {
+        closeAddMenu();
+        return;
+      }
+
+      $(".localform-field-menu.is-open").removeClass("is-open");
+      closeAllTypeMenus();
+      openAddMenu(entries);
+    });
+
+    $addMenu.on("click", function (e) {
+      e.stopPropagation();
     });
 
     // Floating toolbar (Google Forms-style): add-question, title/description
@@ -904,6 +1211,18 @@
       $titleCard.on("input", function () {
         $titleMirror.val($(this).val());
         onTitleInput($(this).val());
+      });
+    }
+
+    // Light mode: hide the delivery details (webhook URL, redirect URL,
+    // custom fields) as soon as the switch is flipped, without a save. The
+    // inputs stay in the DOM and keep posting - only the CSS class changes.
+    var $lightMode = $builder.find("#localform_light_mode");
+    var $settingsPanel = $builder.find(".localform-builder-settings");
+
+    if ($lightMode.length && $settingsPanel.length) {
+      $lightMode.on("change", function () {
+        $settingsPanel.toggleClass("is-light-mode", $(this).prop("checked"));
       });
     }
 
@@ -1280,7 +1599,7 @@
             values,
             this.name,
           )
-            ? values[this.name] + " " + value
+            ? values[this.name] + "\u0000" + value
             : value;
         });
 

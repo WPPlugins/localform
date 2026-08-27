@@ -36,12 +36,6 @@ class Backup {
 	private const BATCH_SIZE = 500;
 
 	/**
-	 * Rich-text keys that keep their safe HTML subset through the import
-	 * sanitization pass. Mirrors the form builder's own save path.
-	 */
-	private const RICH_TEXT_KEYS = [ 'content', 'success_message', 'closed_message' ];
-
-	/**
 	 * Form columns that are never exported: identifiers that only mean
 	 * something on the site the backup came from.
 	 */
@@ -163,7 +157,7 @@ class Backup {
 
 		// The file is untrusted input, so it passes through the same outermost
 		// sanitization boundary as an incoming request before anything reads it.
-		$forms = Security::sanitize_request( (array) ( $backup['forms'] ?? [] ), '', self::RICH_TEXT_KEYS );
+		$forms = Security::sanitize_request( (array) ( $backup['forms'] ?? [] ), '', Form::RICH_TEXT_KEYS );
 
 		foreach ( $forms as $entry ) {
 			if ( ! is_array( $entry ) || empty( $entry['title'] ) ) {

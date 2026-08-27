@@ -92,6 +92,14 @@ class Response_Summary {
 			case 'checkbox':
 				return $base + [ 'kind' => 'choice', 'counts' => self::count_choices( $values, (array) ( $field['options'] ?? [] ) ) ];
 
+			case 'consent':
+				// Only ever stored as 'yes', and blanks were dropped above, so
+				// every remaining value is an acceptance. Relabel for display
+				// rather than charting a raw 'yes'.
+				$accepted = __( 'Accepted', 'localform' );
+				$values   = array_fill( 0, count( $values ), $accepted );
+				return $base + [ 'kind' => 'choice', 'counts' => self::count_choices( $values, [ $accepted ] ) ];
+
 			case 'number':
 				return $base + [ 'kind' => 'number' ] + self::number_stats( $values );
 

@@ -67,3 +67,7 @@ delete_post_meta_by_key( '_flowform_form_id' );
 
 // Per-user flag recording that someone dismissed the Pro notice.
 delete_metadata( 'user', 0, 'localform_pro_notice_dismissed', '', true );
+
+// Per-user flags recording that someone answered the review request.
+delete_metadata( 'user', 0, 'localform_review_notice_dismissed', '', true );
+delete_metadata( 'user', 0, 'localform_review_notice_snoozed_until', '', true );

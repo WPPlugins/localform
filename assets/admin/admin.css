@@ -1143,7 +1143,7 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  min-width: 210px;
+  min-width: 240px;
   padding: 4px;
   background: #fff;
   border: 1px solid var(--lf-border);
@@ -1161,6 +1161,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+  box-sizing: border-box;
   padding: 8px 10px;
   background: transparent;
   border: none;
@@ -1197,6 +1198,54 @@
 .localform-type-option.is-selected .localform-type-check {
   visibility: visible;
   color: var(--lf-purple);
+}
+
+.localform-type-option[hidden] {
+  display: none;
+}
+
+/* The keyboard cursor. Deliberately stronger than .is-selected: the two show
+   at once, and this is the one that moves under the arrow keys. */
+.localform-type-option.is-active {
+  background: var(--lf-purple-light);
+}
+
+.localform-type-search {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 2px 0 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--lf-text);
+  background: #fff;
+}
+
+.localform-type-search:focus {
+  outline: none;
+  border-color: var(--lf-purple);
+  box-shadow: 0 0 0 3px var(--lf-purple-light);
+}
+
+/* Capped so a long type list scrolls inside the menu rather than running off
+   the bottom of the builder. */
+.localform-type-list {
+  max-height: 264px;
+  overflow-y: auto;
+}
+
+.localform-type-empty {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--lf-muted);
+  font-size: 13px;
+}
+
+.localform-type-empty[hidden] {
+  display: none;
 }
 
 .localform-field-row--name {
@@ -1244,7 +1293,8 @@
   resize: vertical;
 }
 
-.localform-field-row--range label {
+.localform-field-row--range label,
+.localform-field-row--rating label {
   display: block;
   font-size: 12px;
   font-weight: 600;
@@ -1437,6 +1487,33 @@
   box-shadow: none;
   border-bottom: 1px solid var(--lf-border);
   padding-bottom: 7px;
+}
+
+/* Scale bounds and display style are one setting, so they share a line and the
+   compact sizing of the range inputs instead of the full-width field styling
+   that would otherwise make the dropdown tower over the numbers above it. */
+.localform-field-row--rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.localform-field-row--rating label {
+  flex-basis: 100%;
+  margin-bottom: 0;
+}
+
+.localform-field-row--rating .localform-range-inputs {
+  flex: 1 1 180px;
+}
+
+.localform-field-row--rating select {
+  width: auto;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .localform-field-type select {
@@ -1687,6 +1764,95 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   height: 22px;
 }
 
+/* Menu under the "+" - only rendered when an add-on registered something
+   beyond the blank question, so the free plugin never sees it. */
+.localform-add-question-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.localform-add-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 260px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  z-index: 30;
+  text-align: left;
+}
+
+.localform-add-menu.is-open {
+  display: block;
+}
+
+.localform-add-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--lf-text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.localform-add-menu-item:hover {
+  background: #f3f2f1;
+}
+
+.localform-add-menu-item .dashicons {
+  flex: 0 0 auto;
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-add-menu-text {
+  display: block;
+  line-height: 1.4;
+}
+
+.localform-add-menu-text small {
+  display: block;
+  color: var(--lf-text-secondary);
+  font-size: 11px;
+}
+
+/* Headings and the "manage" footer an add-on may drop into the menu. */
+.localform-add-menu-heading {
+  padding: 8px 10px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--lf-text-secondary);
+}
+
+.localform-add-menu-item + .localform-add-menu-heading {
+  border-top: 1px solid var(--lf-border);
+  margin-top: 4px;
+}
+
+.localform-add-menu-footer {
+  border-top: 1px solid var(--lf-border);
+  margin-top: 4px;
+  padding: 8px 10px 4px;
+  font-size: 12px;
+}
+
 /* Sortable placeholder */
 .localform-field-placeholder {
   border: 2px dashed var(--lf-purple);
@@ -1747,6 +1913,13 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   min-height: calc(100vh - 96px);
   background: var(--lf-bg);
   padding: 36px 32px 120px;
+}
+
+/* Light mode hides the delivery details - webhook URL, redirect URL and
+   custom fields - without removing them: their inputs stay in the DOM and
+   keep posting, so nothing a form already stores is lost. */
+.localform-builder-settings.is-light-mode .localform-advanced-setting {
+  display: none;
 }
 
 .localform-builder-settings-inner {
@@ -2670,6 +2843,83 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   border-top: 1px solid var(--lf-border);
 }
 
+/* The launch discount, on the Pro page only. Tinted rather than loud: it is
+   the one thing on the page with a deadline, so it should be the first card
+   read - but this is still a page about an add-on, not a billboard. It
+   removes itself after Promotion::COUPON_ENDS, styles and all. */
+.localform-pro-offer {
+  border-color: var(--lf-purple);
+  background: var(--lf-purple-light);
+}
+
+.localform-pro-offer h3 {
+  color: var(--lf-purple-dark);
+}
+
+.localform-pro-offer-lead {
+  max-width: 46em;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--lf-text);
+  margin: 0 0 14px;
+}
+
+.localform-pro-offer-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--lf-text-secondary);
+}
+
+/* Wide, spaced and selectable: this is a string someone has to copy by hand
+   into another tab, and a mis-typed character is a lost sale. */
+.localform-pro-offer-code code {
+  padding: 6px 12px;
+  border: 1px solid var(--lf-purple);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+  color: var(--lf-purple-dark);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+
+/* Screenshots of the add-on, on the Pro page only. Bundled files, not
+   remote ones - see Promotion::screenshots() for why that matters. */
+.localform-pro-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 20px 24px;
+  margin: 0;
+}
+
+.localform-pro-shots figure {
+  margin: 0;
+}
+
+/* Framed rather than bare. These are light-mode captures, so under a dark
+   admin scheme an unframed one reads as a hole in the page - a border and a
+   radius say "picture of the plugin" instead of "part of this screen". */
+.localform-pro-shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+}
+
+.localform-pro-shots figcaption {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+}
+
 .localform-pro-note {
   max-width: 60em;
   font-size: 12px;
@@ -2695,6 +2945,27 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   text-decoration: underline;
 }
 
+/* ---- The review request ------------------------------------------------
+   Same shape as the Pro notice above, and the same rule behind it: one
+   notice on the plugin's own screens, with the ways out kept quieter than
+   the ask (see includes/class-review-request.php). */
+.localform-review-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.localform-review-notice-secondary {
+  color: var(--lf-text-secondary);
+  text-decoration: none;
+}
+
+.localform-review-notice-secondary:hover,
+.localform-review-notice-secondary:focus {
+  color: var(--lf-text);
+  text-decoration: underline;
+}
+
 @media (max-width: 640px) {
   .localform-builder-tabs {
     gap: 0;
@@ -2708,4 +2979,249 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   .localform-title-mirror {
     min-width: 120px;
   }
+}
+
+/* Starter templates ------------------------------------------------------ */
+
+.localform-template-picker {
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius-card);
+  box-shadow: var(--lf-shadow);
+}
+
+.localform-template-picker > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--lf-text);
+}
+
+.localform-template-picker > .description {
+  margin: 8px 0 0;
+  max-width: 60ch;
+}
+
+.localform-template-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.localform-template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-sidebar);
+  text-decoration: none;
+  color: var(--lf-text);
+}
+
+.localform-template-card:hover,
+.localform-template-card:focus {
+  border-color: var(--lf-primary);
+  background: var(--lf-purple-light);
+  color: var(--lf-text);
+}
+
+.localform-template-card strong {
+  font-size: 13px;
+}
+
+.localform-template-card span {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-template-card--blank {
+  background: var(--lf-surface);
+  border-style: dashed;
+}
+
+/* Rich text: the multi-line fields an admin writes prose into (form
+   description, success and closed messages, text blocks, the footer). The
+   <textarea> is still there and still posts - richtext.js hides it behind a
+   contenteditable and writes back into it - so this is a skin over a control
+   that already works without any of it. */
+.localform-richtext {
+  position: relative;
+  width: 100%;
+}
+
+.localform-richtext-source {
+  display: none;
+}
+
+.localform-richtext-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--lf-border);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: var(--lf-sidebar);
+}
+
+.localform-richtext-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+}
+
+.localform-richtext-btn:hover {
+  background: var(--lf-purple-light);
+  color: var(--lf-purple);
+}
+
+.localform-richtext-btn.is-active {
+  background: var(--lf-purple-light);
+  color: var(--lf-purple);
+}
+
+.localform-richtext-btn .dashicons {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  line-height: 16px;
+}
+
+.localform-richtext-editor {
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-border);
+  border-radius: 0 0 4px 4px;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--lf-text);
+  overflow-wrap: break-word;
+}
+
+.localform-richtext-editor:focus {
+  outline: none;
+  border-color: var(--lf-purple);
+  box-shadow: 0 0 0 1px var(--lf-purple);
+}
+
+/* Paragraphs written here are the ones the form will show, so they get the
+   spacing of body copy rather than the admin's default zero margins. */
+.localform-richtext-editor > *:first-child {
+  margin-top: 0;
+}
+
+.localform-richtext-editor > *:last-child {
+  margin-bottom: 0;
+}
+
+.localform-richtext-editor p {
+  margin: 0 0 0.75em;
+}
+
+.localform-richtext-editor ul,
+.localform-richtext-editor ol {
+  margin: 0 0 0.75em;
+  padding-left: 1.5em;
+}
+
+.localform-richtext-editor ul {
+  list-style: disc;
+}
+
+.localform-richtext-editor ol {
+  list-style: decimal;
+}
+
+.localform-richtext-editor a {
+  color: var(--lf-purple);
+}
+
+.localform-richtext-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--lf-muted);
+  pointer-events: none;
+}
+
+/* The link row, under the toolbar and only while a link is being set. */
+.localform-richtext-linkbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.localform-richtext-linkbar[hidden] {
+  display: none;
+}
+
+.localform-richtext-linkbar .localform-richtext-linkinput {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+/* Minimal variant: the form description, which lives on the canvas where the
+   form is being drawn. Chrome there would compete with the form itself, so
+   the field stays a bare line of text until it is the one being written. */
+.localform-richtext.is-minimal .localform-richtext-toolbar {
+  display: none;
+}
+
+.localform-richtext.is-minimal.is-focused .localform-richtext-toolbar {
+  display: flex;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 5;
+  margin-bottom: 4px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: var(--lf-surface);
+  box-shadow: var(--lf-shadow-card);
+}
+
+.localform-richtext.is-minimal .localform-richtext-editor {
+  min-height: 0;
+  padding: 6px 0;
+  margin-top: 4px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-richtext.is-minimal .localform-richtext-editor:focus {
+  box-shadow: none;
+  border-bottom-color: var(--lf-primary);
+}
+
+.localform-font-sm .localform-richtext.is-minimal .localform-richtext-editor {
+  font-size: 12px;
+}
+
+.localform-font-lg .localform-richtext.is-minimal .localform-richtext-editor {
+  font-size: 16px;
+}
+
+/* Text blocks, sections and the consent line, inside a field card. */
+.localform-field-row--content .localform-richtext-editor {
+  min-height: 90px;
 }

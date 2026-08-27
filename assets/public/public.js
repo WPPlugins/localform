@@ -310,15 +310,21 @@
       });
     }
 
+    // innerHTML, not textContent: the success message and the closed message
+    // are written in the builder's rich-text editor, and every message that
+    // reaches here is authored on the server - either one of those two, run
+    // through wp_kses_post on save, or a translated string of our own. Field
+    // errors, which are the only messages shaped by what a visitor typed,
+    // still go in as text (see clearErrors and the errors loop above).
     function showSuccess(container, message) {
       container.classList.add("localform-success");
-      container.textContent = message;
+      container.innerHTML = message;
       container.focus();
     }
 
     function showError(container, message) {
       container.classList.add("localform-error");
-      container.textContent = message;
+      container.innerHTML = message;
       container.focus();
     }
 

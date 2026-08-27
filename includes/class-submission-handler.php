@@ -208,6 +208,27 @@ class Submission_Handler {
 			$response_data['client_token'] = $client_token;
 		}
 
+		/**
+		 * Filters what the browser is told about an accepted submission.
+		 *
+		 * The submission has already been saved and queued at this point, so
+		 * this is about what happens next rather than about whether it was
+		 * accepted - the hook for sending the visitor somewhere else before
+		 * they see the success message. Setting 'redirect_url' redirects the
+		 * browser immediately, and wins over the form's own redirect URL;
+		 * 'message' is the success message, and may contain the same HTML the
+		 * form's own success message may.
+		 *
+		 * @since 2.4.0
+		 *
+		 * @param array    $response_data ['message' => string, 'submission_id' => int|null]
+		 *                                plus 'redirect_url' or 'client_token' when set.
+		 * @param object   $form          The form record.
+		 * @param int|null $submission_id Saved submission ID, or null in webhook-only mode.
+		 * @param array    $data          Sanitized, validated submission data keyed by field name.
+		 */
+		$response_data = (array) apply_filters( 'localform_submission_response', $response_data, $form, $submission_id, $validation['data'] );
+
 		wp_send_json_success( $response_data );
 	}
 
@@ -307,11 +328,23 @@ class Submission_Handler {
 			$is_empty = is_array( $value ) ? empty( $value ) : trim( (string) $value ) === '';
 
 			if ( $field['required'] && $is_empty ) {
-				$errors[ $name ] = sprintf(
-					/* translators: %s: field label */
-					__( '%s is required.', 'localform' ),
-					$field['label']
-				);
+				if ( 'consent' === $field['type'] ) {
+					// An unticked box submits nothing, so a required consent
+					// field lands here - "is required" reads wrong for it.
+					$errors[ $name ] = '' !== trim( (string) $field['label'] )
+						? sprintf(
+							/* translators: %s: field label */
+							__( 'Please accept "%s" to continue.', 'localform' ),
+							$field['label']
+						)
+						: __( 'Please accept this to continue.', 'localform' );
+				} else {
+					$errors[ $name ] = sprintf(
+						/* translators: %s: field label */
+						__( '%s is required.', 'localform' ),
+						$field['label']
+					);
+				}
 				continue;
 			}
 
@@ -379,6 +412,12 @@ class Submission_Handler {
 					if ( ! empty( $field['options'] ) ) {
 						$value = array_values( array_intersect( $value, $field['options'] ) );
 					}
+					break;
+
+				case 'consent':
+					// Stored as the literal 'yes' whatever the browser sent;
+					// an unticked box never reaches here (handled as empty).
+					$value = 'yes';
 					break;
 
 				case 'textarea':
