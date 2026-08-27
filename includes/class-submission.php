@@ -159,11 +159,95 @@ class Submission {
 		return $row ?: null;
 	}
 
+	/**
+	 * The filters `get_by_form()`, `count_by_form()` and `stream_by_form()`
+	 * all understand, and their defaults.
+	 *
+	 * `date_from`/`date_to` are inclusive Y-m-d days, compared against
+	 * `created_at` as-is - the same space `mysql2date()` reads it back in for
+	 * the admin table, so a day picked on screen matches the dates shown
+	 * there. `search` is a substring match against the stored JSON, so it
+	 * spans every answer of a submission at once.
+	 *
+	 * `since` is the exclusive datetime version of `date_from`, for a caller
+	 * resuming where it left off - a scheduled export asking for what arrived
+	 * after the last one it sent, which a whole-day bound would hand back
+	 * twice.
+	 */
+	private const FILTER_DEFAULTS = [
+		'date_from' => '',
+		'date_to'   => '',
+		'search'    => '',
+		'since'     => '',
+	];
+
+	/**
+	 * Builds the shared WHERE clause for a form's submissions.
+	 *
+	 * @param int   $form_id Owning form.
+	 * @param array $args    Any of self::FILTER_DEFAULTS.
+	 * @return array{0:string,1:array} SQL fragment (with %s/%d placeholders) and its values.
+	 */
+	private static function where_clauses( int $form_id, array $args ): array {
+		global $wpdb;
+
+		$args = wp_parse_args( $args, self::FILTER_DEFAULTS );
+
+		$sql    = 'WHERE form_id = %d';
+		$params = [ $form_id ];
+
+		$from = self::sanitize_filter_date( (string) $args['date_from'] );
+		if ( '' !== $from ) {
+			$sql     .= ' AND created_at >= %s';
+			$params[] = $from . ' 00:00:00';
+		}
+
+		$to = self::sanitize_filter_date( (string) $args['date_to'] );
+		if ( '' !== $to ) {
+			$sql     .= ' AND created_at <= %s';
+			$params[] = $to . ' 23:59:59';
+		}
+
+		$since = trim( (string) $args['since'] );
+		if ( '' !== $since ) {
+			$sql     .= ' AND created_at > %s';
+			$params[] = $since;
+		}
+
+		$search = trim( (string) $args['search'] );
+		if ( '' !== $search ) {
+			$sql     .= ' AND data LIKE %s';
+			$params[] = '%' . $wpdb->esc_like( $search ) . '%';
+		}
+
+		return [ $sql, $params ];
+	}
+
+	/**
+	 * Accepts a Y-m-d day, and only a real one - anything else filters nothing
+	 * rather than narrowing the query to a date MySQL would read as zero.
+	 */
+	public static function sanitize_filter_date( string $value ): string {
+		$value = trim( $value );
+		if ( '' === $value ) {
+			return '';
+		}
+
+		$date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $value );
+
+		return ( $date && $date->format( 'Y-m-d' ) === $value ) ? $value : '';
+	}
+
+	/**
+	 * @param int   $form_id Owning form.
+	 * @param array $args    self::FILTER_DEFAULTS, plus orderby/order/limit/offset.
+	 *                       A `limit` of -1 returns every matching row.
+	 */
 	public static function get_by_form( int $form_id, array $args = [] ): array {
 		global $wpdb;
 		$table = self::table();
 
-		$defaults = [
+		$defaults = self::FILTER_DEFAULTS + [
 			'orderby' => 'id',
 			'order'   => 'DESC',
 			'limit'   => 50,
@@ -173,15 +257,25 @@ class Submission {
 
 		$orderby = in_array( $args['orderby'], [ 'id', 'created_at' ], true ) ? $args['orderby'] : 'id';
 		$order   = strtoupper( $args['order'] ) === 'ASC' ? 'ASC' : 'DESC';
-		$limit   = max( 1, (int) $args['limit'] );
 		$offset  = max( 0, (int) $args['offset'] );
+
+		[ $where, $params ] = self::where_clauses( $form_id, $args );
+
+		$limit_sql = '';
+		if ( -1 !== (int) $args['limit'] ) {
+			$limit_sql = ' LIMIT %d OFFSET %d';
+			$params[]  = max( 1, (int) $args['limit'] );
+			$params[]  = $offset;
+		} elseif ( $offset > 0 ) {
+			// MySQL has no OFFSET without a LIMIT; the documented maximum stands in.
+			$limit_sql = ' LIMIT 18446744073709551615 OFFSET %d';
+			$params[]  = $offset;
+		}
 
 		$results = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE form_id = %d ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d",
-				$form_id,
-				$limit,
-				$offset
+				"SELECT * FROM {$table} {$where} ORDER BY {$orderby} {$order}{$limit_sql}",
+				$params
 			)
 		);
 
@@ -192,10 +286,108 @@ class Submission {
 		return $results ?: [];
 	}
 
-	public static function count_by_form( int $form_id ): int {
+	/**
+	 * Walks every submission matching $args without holding them all in
+	 * memory, so an export can be as large as the form actually is.
+	 *
+	 * Pages by ID rather than OFFSET: a submission arriving mid-export shifts
+	 * every later OFFSET page by one, which silently skips a row. Ordering is
+	 * always by ID - within a form it matches created_at order anyway.
+	 *
+	 * @param int   $form_id Owning form.
+	 * @param array $args    self::FILTER_DEFAULTS, plus `order`.
+	 * @param int   $batch   Rows to load per query.
+	 * @return \Generator<object> Submissions, `data` already decoded.
+	 */
+	public static function stream_by_form( int $form_id, array $args = [], int $batch = 500 ): \Generator {
 		global $wpdb;
 		$table = self::table();
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE form_id = %d", $form_id ) );
+
+		$args  = wp_parse_args( $args, self::FILTER_DEFAULTS + [ 'order' => 'DESC' ] );
+		$asc   = strtoupper( (string) $args['order'] ) === 'ASC';
+		$batch = max( 1, $batch );
+
+		[ $base_where, $base_params ] = self::where_clauses( $form_id, $args );
+
+		$cursor = null;
+
+		do {
+			$where  = $base_where;
+			$params = $base_params;
+
+			if ( null !== $cursor ) {
+				$where   .= $asc ? ' AND id > %d' : ' AND id < %d';
+				$params[] = $cursor;
+			}
+
+			$params[] = $batch;
+
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT * FROM {$table} {$where} ORDER BY id " . ( $asc ? 'ASC' : 'DESC' ) . ' LIMIT %d',
+					$params
+				)
+			);
+
+			if ( ! $rows ) {
+				return;
+			}
+
+			foreach ( $rows as $row ) {
+				$row->data = json_decode( (string) $row->data, true ) ?: [];
+				$cursor    = (int) $row->id;
+				yield $row;
+			}
+		} while ( count( $rows ) === $batch );
+	}
+
+	/**
+	 * @param int   $form_id Owning form.
+	 * @param array $args    self::FILTER_DEFAULTS. Empty counts the whole form.
+	 */
+	public static function count_by_form( int $form_id, array $args = [] ): int {
+		global $wpdb;
+		$table = self::table();
+
+		[ $where, $params ] = self::where_clauses( $form_id, $args );
+
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} {$where}", $params ) );
+	}
+
+	/**
+	 * Finds submissions holding a string, across every form.
+	 *
+	 * Only the privacy exporter and eraser need this: a data request arrives
+	 * as an email address with no form attached to it.
+	 *
+	 * @param string $term   Substring to match against the stored JSON.
+	 * @param int    $limit  Maximum rows.
+	 * @param int    $offset Rows to skip.
+	 * @return object[] Submissions, `data` already decoded, oldest first.
+	 */
+	public static function search_all_forms( string $term, int $limit = 50, int $offset = 0 ): array {
+		global $wpdb;
+		$table = self::table();
+
+		$term = trim( $term );
+		if ( '' === $term ) {
+			return [];
+		}
+
+		$results = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE data LIKE %s ORDER BY id ASC LIMIT %d OFFSET %d",
+				'%' . $wpdb->esc_like( $term ) . '%',
+				max( 1, $limit ),
+				max( 0, $offset )
+			)
+		);
+
+		foreach ( $results as $row ) {
+			$row->data = json_decode( (string) $row->data, true ) ?: [];
+		}
+
+		return $results ?: [];
 	}
 
 	/**

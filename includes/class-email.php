@@ -135,39 +135,66 @@ class Email {
 				$body .= sprintf( /* translators: %s: event organizer */ __( 'Organizer: %s', 'localform' ), $form->event_organizer ) . "\n";
 			}
 
-		/**
-		 * Filters the registrant confirmation email before it is sent.
-		 *
-		 * Return an empty array (or unset 'to') to suppress the email.
-		 *
-		 * @since 0.6.0
-		 *
-		 * @param array  $mail ['to' => string, 'subject' => string, 'body' => string].
-		 * @param object $form The form record.
-		 * @param array  $data Validated submission data.
-		 */
-		$mail = (array) apply_filters(
-			'localform_confirmation_email',
-			[
-				'to'      => $to,
-				'subject' => $subject,
-				'body'    => $body,
-			],
-			$form,
-			$data
-		);
-
-		if ( empty( $mail['to'] ) ) {
-			return;
+		// Written before the filter runs so an add-on can drop the attachment
+		// again, and cleaned up in the finally below however this ends.
+		$ics_path = null;
+		if ( ! empty( $settings['confirmation_ics'] ) ) {
+			$ics_path = Calendar::write_temp_file( $form );
 		}
 
-		wp_mail( $mail['to'], (string) ( $mail['subject'] ?? $subject ), (string) ( $mail['body'] ?? $body ), self::get_mail_headers() );
+		$attachments = $ics_path ? [ $ics_path ] : [];
+
+		try {
+			/**
+			 * Filters the registrant confirmation email before it is sent.
+			 *
+			 * Return an empty array (or unset 'to') to suppress the email.
+			 *
+			 * @since 0.6.0
+			 * @since 2.5.0 The 'attachments' key was added.
+			 *
+			 * @param array  $mail ['to' => string, 'subject' => string, 'body' => string, 'attachments' => string[]].
+			 * @param object $form The form record.
+			 * @param array  $data Validated submission data.
+			 */
+			$mail = (array) apply_filters(
+				'localform_confirmation_email',
+				[
+					'to'          => $to,
+					'subject'     => $subject,
+					'body'        => $body,
+					'attachments' => $attachments,
+				],
+				$form,
+				$data
+			);
+
+			if ( empty( $mail['to'] ) ) {
+				return;
+			}
+
+			wp_mail(
+				$mail['to'],
+				(string) ( $mail['subject'] ?? $subject ),
+				(string) ( $mail['body'] ?? $body ),
+				self::get_mail_headers(),
+				array_values( (array) ( $mail['attachments'] ?? $attachments ) )
+			);
+		} finally {
+			if ( $ics_path ) {
+				Calendar::discard( $ics_path );
+			}
+		}
 	}
 
 	/**
 	 * Build the common mail headers (From, Reply-To) from global settings.
+	 *
+	 * Public so an add-on sending mail on LocalForm's behalf - Pro's scheduled
+	 * export - goes out under the same From address as everything else the
+	 * plugin sends, rather than defining a second one beside it.
 	 */
-	private static function get_mail_headers(): array {
+	public static function get_mail_headers(): array {
 		$from_name  = Settings::get_email_from_name();
 		$from_email = Settings::get_email_from_address();
 		$reply_to   = Settings::get_email_reply_to();

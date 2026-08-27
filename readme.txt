@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, surveys, event registration
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.4.1
+Stable tag: 2.5.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,7 +29,7 @@ If you have been collecting answers with a cloud form service such as Google For
 
 * **Simple to use.** A distraction-free builder: add questions, drag to reorder, pick your colors, publish.
 * **Share a link.** Every form gets its own page with a URL you choose - or drop it into an existing page with a shortcode or block.
-* **Your data stays yours.** Responses are stored on your own site and can be downloaded as an Excel file whenever you like.
+* **Your data stays yours.** Responses are stored on your own site and can be downloaded as an Excel or CSV file whenever you like.
 * **No surprises.** No account, no license key, no trial period, and no limit on the number of forms or submissions.
 * **Nothing calls home.** No analytics, no telemetry, and fonts are served from your own domain - so building a form never sends your visitors anywhere else.
 * **Works with AI assistants.** Built-in MCP support lets an assistant like Claude build and edit your forms for you, on your own site - see below.
@@ -43,6 +43,7 @@ If you have been collecting answers with a cloud form service such as Google For
 * Question types: text, long text, email, phone, number, dropdown, single choice, checkboxes, consent, date, date range and rating.
 * A consent question renders as a single tick box with your own wording beside it - put a link to your privacy policy in it and require it before the form can be sent.
 * Add section titles, text and images between questions to explain or break up a long form.
+* Multi-step forms, with no extra setup: add a section title and everything after it becomes the next step, with a progress bar, a step counter and Back and Next buttons. A long registration or intake form asks a few questions at a time instead of showing a wall of them.
 * Choose the colors and the font; pick from seven bundled font families.
 * Organize your forms with tags and filter the forms list by them.
 * Light mode hides the webhook URL, the redirect URL and the custom fields on a form's Settings tab, for a builder that shows only the questions - per form, or as the default for new forms.
@@ -58,14 +59,19 @@ If you have been collecting answers with a cloud form service such as Google For
 
 * Visitors get instant validation and a thank-you message you can write yourself, without the page reloading.
 * Get an email whenever someone submits, and send the person who submitted a confirmation email you can customize with their answers.
+* Attach a calendar invitation to that confirmation email, so a registrant adds the event to Outlook, Google Calendar or Apple Calendar with one tap on their phone instead of retyping the date. It carries the event's date, time, location and organizer, and an event without a time is added as an all-day one.
 * Cap the number of registrations and set an opening and closing date and time, with your own message shown when the form is full or closed.
 * Built-in spam protection: a hidden trap field that differs per site and rotates daily, a check that the submission came from a real browser, rate limiting, blocking for repeat bot attempts, and duplicate-submission checks.
 
 **Reading and keeping your results**
 
-* Browse every submission per form in the admin.
+* Browse every submission per form in the admin, a page at a time, with a date range and a search box to narrow the list down.
 * Summary view per question: counts and bar charts for choice questions, lowest/average/highest for numbers, per-day counts for dates, and the most recent answers for open questions.
-* Download all responses as an Excel (XLSX) file.
+* Download responses as Excel (XLSX) or CSV - comma or semicolon separated, so Excel in Dutch, Belgian or German settings opens it in columns rather than one long line. Whatever the date range and search box are showing is what gets downloaded.
+* An Excel export with a Summary sheet alongside the responses: per-question counts, averages and percentages, ready to pivot or paste into a report.
+* Print any single response, or save it as a PDF, from the Print link beside it.
+* Export from the command line with `wp localform export`, or read responses over the REST API - both with the same date and search filters.
+* Answers to a data request are handled by WordPress's own Tools > Export Personal Data and Tools > Erase Personal Data, which now include LocalForm responses.
 * Back up every form, submission and setting to a single file, and restore it here or on another site.
 
 **Connecting to other tools**
@@ -125,6 +131,14 @@ Once, and only if you want it to. After your site has collected 25 responses, Lo
 
 That is what it is built for. If you are used to Google Forms, Microsoft Forms or a similar service, you will recognise the way LocalForm works: add your questions, publish, share the link, and read the answers back as a summary. The differences are that the form sits on your own domain and carries your own branding, the responses are stored on your site rather than in someone else's account, and your visitors are not sent to a third-party page to answer. LocalForm is not affiliated with, or endorsed by, any of those services.
 
+= Can I split a long form over several steps? =
+
+Yes, and there is nothing to switch on. Add a section title where you want a break, and every question after it becomes the next step: the form then shows one step at a time, with a progress bar, a "Step 2 of 4" counter and Back and Next buttons. A form with no section titles stays a single page. Answers are only sent when the last step is submitted.
+
+= Can I send registrants a calendar invitation? =
+
+Yes. Give the form an event date under Settings > Event, then tick "Attach a calendar invitation (.ics)" under Email Notifications. Every registrant's confirmation email arrives with a calendar file holding the date, time, location and organizer, which Outlook, Google Calendar, Apple Calendar and the rest add with a tap. A form without an event date sends the confirmation as before, with nothing attached.
+
 = Can I build a poll or a quiz? =
 
 For a poll, yes - a single Single Choice or Checkbox question works well, and the Responses summary gives you counts and a bar chart per option without any extra setup. LocalForm does not do scored or graded quizzes (there is no "correct answer" or points system); if that is what you need, it is the one thing to look elsewhere for.
@@ -135,7 +149,7 @@ They are saved on your own site, in your own WordPress database, and only you ca
 
 = Does LocalForm help with GDPR? =
 
-Keeping responses on your own server, under your own hosting agreement, is a real advantage for data residency and minimisation compared with routing them through a third-party form service. For the consent side there is a Consent question type: one tick box, your own wording next to it, a link to your privacy policy if you want one, and the answer stored with the response so you can show what was agreed to and when. That said, LocalForm cannot certify your site as "GDPR compliant" by itself - that still depends on things you configure yourself, such as what you ask for, how long you keep it (see "Keep my data when the plugin is deleted" under Settings > Data), your own privacy policy, and any consent you need before collecting personal data. There is no telemetry or third-party call for a submission to leak through in the first place.
+Keeping responses on your own server, under your own hosting agreement, is a real advantage for data residency and minimisation compared with routing them through a third-party form service. When someone asks for a copy of their data or asks you to delete it, WordPress's own Tools > Export Personal Data and Tools > Erase Personal Data now cover LocalForm responses: enter the email address and every response they left, across every form, is included. For the consent side there is a Consent question type: one tick box, your own wording next to it, a link to your privacy policy if you want one, and the answer stored with the response so you can show what was agreed to and when. That said, LocalForm cannot certify your site as "GDPR compliant" by itself - that still depends on things you configure yourself, such as what you ask for, how long you keep it (see "Keep my data when the plugin is deleted" under Settings > Data), your own privacy policy, and any consent you need before collecting personal data. There is no telemetry or third-party call for a submission to leak through in the first place.
 
 = Do I have to start from a blank form? =
 
@@ -167,7 +181,9 @@ LocalForm uses a hidden trap field that real visitors never see, limits how ofte
 
 = Can I get my responses into Excel? =
 
-Yes. The submissions screen for each form has a download button that gives you an XLSX file of every response.
+Yes. The Responses screen for each form has an Export button, with a choice of Excel (XLSX) or CSV. If your Excel is set to Dutch, Belgian, German or another language where the decimal mark is a comma, pick the semicolon-separated CSV and it will open in proper columns straight away.
+
+You can also export part of a form's responses rather than all of them: set a date range or type in the search box, check that the list on screen is what you want, and the download matches it. There is no cap on how many responses an export can hold.
 
 = Can I move my forms to another site? =
 
@@ -219,6 +235,20 @@ The one outbound request it can make is entirely under your control: if you ente
 4. Webhook log viewer.
 
 == Changelog ==
+
+= 2.5.0 =
+* The registrant's confirmation email can carry a calendar invitation. Tick "Attach a calendar invitation (.ics)" under Email Notifications and every confirmation for a form with an event date arrives with a calendar file holding the date, time, location and organizer - one tap to put it in Outlook, Google Calendar or Apple Calendar rather than retyping it. An event with no time is added as an all-day event, and the invitation is keyed to the form, so registering twice updates the same entry instead of leaving two.
+* Multi-step forms are now described in this readme. Nothing changed in the plugin: adding a section title has always split the form into steps with a progress bar, but the feature was never named, so nobody knew to look for it.
+* Responses can now be downloaded as CSV as well as Excel. Pick the format next to the Export button. There are two CSV options: comma separated, and semicolon separated for Excel set to Dutch, Belgian, German or any other language where the decimal mark is a comma - that one opens in proper columns instead of cramming every response into a single cell. Both are written as UTF-8 with a byte order mark, so accented names arrive intact.
+* The Responses screen has a filter bar: a from and until date, and a search box that looks through every answer of a response at once. What the filter leaves on screen is exactly what the Export button downloads, and the filename says which range it covers, so two exports of the same form no longer land on top of each other in your downloads folder.
+* Responses are now shown a page at a time, with the total and page links above and below the table. Previously the screen showed the 50 most recent and gave no indication there were more.
+* Fixed: an export stopped at 10,000 responses and said nothing about it. A form with a longer history quietly handed you the newest 10,000 and left the rest out. Exports now run to the end of the form however long it is, reading a batch at a time rather than loading everything into memory at once.
+* LocalForm responses are now included in WordPress's own Tools > Export Personal Data and Tools > Erase Personal Data. Enter someone's email address and you get, or remove, every response they left across every form on the site. A response that merely mentions the address in a written answer - someone naming a colleague - is deliberately left alone, so a request never takes someone else's data with it. The privacy policy draft under Settings > Privacy also gets a suggested paragraph about what the plugin stores.
+* A new Excel option adds a Summary sheet alongside the responses: the same per-question counts, averages and percentages the Summary tab shows, laid out as rows you can pivot or paste into a report. It covers whatever the filter bar left on screen, so a monthly report is a date range and one download.
+* Print a single response, or save it as a PDF. The Print link next to each response opens it on its own page - the form's questions with the answers under them, section titles and all - ready for the browser's own Print dialog. Useful for an intake form that has to go in a paper file, or a registration someone wants a copy of. No PDF plugin needed: every browser already writes one.
+* Responses can be pulled without a browser. `wp localform export <form> --format=csv --from=2026-07-01 --file=july.csv` writes a file, or pipes to standard output with no `--file`; `wp localform forms` lists the forms and their response counts. There is also a REST endpoint, `localform/v1/forms/<id>/submissions`, taking the same date and search filters and reporting totals in the usual `X-WP-Total` headers. Both are for administrators only.
+* Fixed: the per-question summary quietly stopped at the newest 10,000 responses and presented the result as the whole picture. The cap is still there - a summary has to hold the answers in memory to count them - but the screen and the summary sheet now say when it applies.
+* For add-ons: the export was rebuilt around a single `LocalForm\Export` class, so a new format is a writer plus one entry on the new `localform_export_formats` filter rather than a copy of the row-building loop. The existing `localform_export_headers` and `localform_export_row` filters are unchanged and now apply to every format.
 
 = 2.4.1 =
 * Tested against WordPress 7.1.

@@ -320,6 +320,7 @@ class Form {
 			'confirmation_field'   => sanitize_key( $notifications['confirmation_field'] ?? '' ),
 			'confirmation_subject' => sanitize_text_field( $notifications['confirmation_subject'] ?? '' ),
 			'confirmation_message' => sanitize_textarea_field( $notifications['confirmation_message'] ?? '' ),
+			'confirmation_ics'     => ! empty( $notifications['confirmation_ics'] ),
 		];
 	}
 

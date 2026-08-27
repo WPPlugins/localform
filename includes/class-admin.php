@@ -842,6 +842,13 @@ class Admin {
 								<textarea name="notifications[confirmation_message]" id="localform_confirmation_message" rows="4" placeholder="<?php esc_attr_e( 'Thank you for your registration.', 'localform' ); ?>"><?php echo esc_textarea( $notifications['confirmation_message'] ?? '' ); ?></textarea>
 								<span class="description"><?php esc_html_e( 'Placeholders: {form_title}, {event_date}, or any field name in braces, e.g. {first_name}. A summary of the submission is appended automatically.', 'localform' ); ?></span>
 							</p>
+							<p>
+								<label class="localform-toggle" for="localform_confirmation_ics">
+									<input type="checkbox" class="localform-switch-input" id="localform_confirmation_ics" name="notifications[confirmation_ics]" value="1" <?php checked( ! empty( $notifications['confirmation_ics'] ) ); ?>>
+									<?php esc_html_e( 'Attach a calendar invitation (.ics)', 'localform' ); ?>
+								</label>
+								<span class="description"><?php esc_html_e( 'Lets the registrant add the event to their own calendar from the confirmation email. Only attached when the form has an event date; an event without a time is added as an all-day event.', 'localform' ); ?></span>
+							</p>
 						</div>
 						</div>
 						<?php endif; ?>
@@ -1097,36 +1104,6 @@ class Admin {
 		echo ob_get_clean(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- buffered markup above is built entirely from esc_*()'d values.
 	}
 
-	/**
-	 * Formats a submitted value for display in the submissions table and the
-	 * XLSX export. Default output is the value's plain text, HTML-escaped -
-	 * safe to echo directly. An add-on may return safe HTML instead (e.g. a
-	 * download link for a file upload field); the table cell echoes it as-is,
-	 * while the XLSX cell has any markup stripped back to plain text
-	 * automatically, so one callback serves both call sites.
-	 *
-	 * @param mixed  $value      Raw stored value for this field/submission.
-	 * @param array  $field      Sanitized field definition.
-	 * @param object $submission The submission record (data already decoded).
-	 * @return string HTML-safe string (plain text, or simple markup).
-	 */
-	private static function format_field_value( $value, array $field, object $submission ): string {
-		$display = esc_html( is_array( $value ) ? implode( ', ', $value ) : (string) $value );
-
-		/**
-		 * Filters a submitted value formatted for display. See
-		 * format_field_value() docblock for the escaping contract.
-		 *
-		 * @since 0.7.0
-		 *
-		 * @param string $display    Escaped display value (default: plain text).
-		 * @param mixed  $value      Raw stored value for this field/submission.
-		 * @param array  $field      Sanitized field definition.
-		 * @param object $submission The submission record (data already decoded).
-		 */
-		return (string) apply_filters( 'localform_format_field_value', $display, $value, $field, $submission );
-	}
-
 	public static function render_submissions_page(): void {
 		$form_id = isset( $_GET['form_id'] ) ? (int) $_GET['form_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing, no state change.
 		$forms   = Form::all();
@@ -1140,12 +1117,46 @@ class Admin {
 			$view = 'summary';
 		}
 
-		$form        = $form_id ? Form::get( $form_id ) : null;
-		$submissions = $form && 'individual' === $view ? Submission::get_by_form( $form_id ) : [];
-		// Text blocks are static content, not submitted data - exclude them from the table columns.
-		$data_fields = $form ? array_filter( $form->fields, fn( $field ) => ! in_array( $field['type'], Form::static_field_types(), true ) ) : [];
+		$form    = $form_id ? Form::get( $form_id ) : null;
+		$filters = self::submission_filters_from_request();
+		$paged   = isset( $_GET['paged'] ) ? max( 1, (int) $_GET['paged'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen routing, no state change.
 
-		$tab_base = admin_url( 'admin.php?page=localform-submissions&form_id=' . $form_id );
+		$total       = 0;
+		$submissions = [];
+
+		if ( $form && 'individual' === $view ) {
+			$total = Submission::count_by_form( $form_id, $filters );
+
+			// A filter that empties the last page - or a stale ?paged= in a
+			// bookmark - would otherwise show nothing at all.
+			$max_pages = max( 1, (int) ceil( $total / self::SUBMISSIONS_PER_PAGE ) );
+			$paged     = min( $paged, $max_pages );
+
+			$submissions = Submission::get_by_form(
+				$form_id,
+				$filters + [
+					'limit'  => self::SUBMISSIONS_PER_PAGE,
+					'offset' => ( $paged - 1 ) * self::SUBMISSIONS_PER_PAGE,
+				]
+			);
+		}
+
+		// Text blocks are static content, not submitted data - exclude them from the table columns.
+		$data_fields = $form ? Export::data_fields( $form ) : [];
+
+		$tab_base = add_query_arg(
+			array_filter(
+				[
+					'page'      => 'localform-submissions',
+					'form_id'   => $form_id,
+					'date_from' => $filters['date_from'],
+					'date_to'   => $filters['date_to'],
+					's'         => $filters['search'],
+				],
+				static fn( $value ) => '' !== $value && null !== $value
+			),
+			admin_url( 'admin.php' )
+		);
 
 		/**
 		 * Filters the extra columns shown in the responses table.
@@ -1171,18 +1182,53 @@ class Admin {
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Responses', 'localform' ); ?></h1>
 			<hr class="wp-header-end">
 
-			<form method="get" class="localform-submission-filter">
-				<input type="hidden" name="page" value="localform-submissions">
-				<input type="hidden" name="view" value="<?php echo esc_attr( $view ); ?>">
-				<select name="form_id" onchange="this.form.submit()">
-					<?php foreach ( $forms as $f ) : ?>
-						<option value="<?php echo esc_attr( $f->id ); ?>" <?php selected( $form_id, $f->id ); ?>><?php echo esc_html( $f->title ); ?></option>
-					<?php endforeach; ?>
-				</select>
+			<div class="localform-submission-toolbar">
+				<form method="get" class="localform-submission-filter">
+					<input type="hidden" name="page" value="localform-submissions">
+					<input type="hidden" name="view" value="<?php echo esc_attr( $view ); ?>">
+					<select name="form_id" onchange="this.form.submit()">
+						<?php foreach ( $forms as $f ) : ?>
+							<option value="<?php echo esc_attr( $f->id ); ?>" <?php selected( $form_id, $f->id ); ?>><?php echo esc_html( $f->title ); ?></option>
+						<?php endforeach; ?>
+					</select>
+
+					<?php if ( $form && 'individual' === $view ) : ?>
+						<label for="localform-date-from" class="screen-reader-text"><?php esc_html_e( 'Responses from', 'localform' ); ?></label>
+						<input type="date" id="localform-date-from" name="date_from" value="<?php echo esc_attr( $filters['date_from'] ); ?>" placeholder="<?php esc_attr_e( 'From', 'localform' ); ?>">
+
+						<label for="localform-date-to" class="screen-reader-text"><?php esc_html_e( 'Responses until', 'localform' ); ?></label>
+						<input type="date" id="localform-date-to" name="date_to" value="<?php echo esc_attr( $filters['date_to'] ); ?>" placeholder="<?php esc_attr_e( 'Until', 'localform' ); ?>">
+
+						<label for="localform-response-search" class="screen-reader-text"><?php esc_html_e( 'Search responses', 'localform' ); ?></label>
+						<input type="search" id="localform-response-search" name="s" value="<?php echo esc_attr( $filters['search'] ); ?>" placeholder="<?php esc_attr_e( 'Search answers', 'localform' ); ?>">
+
+						<button type="submit" class="button"><?php esc_html_e( 'Filter', 'localform' ); ?></button>
+
+						<?php if ( self::has_submission_filters( $filters ) ) : ?>
+							<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-submissions&view=individual&form_id=' . $form_id ) ); ?>" class="button-link"><?php esc_html_e( 'Clear', 'localform' ); ?></a>
+						<?php endif; ?>
+					<?php endif; ?>
+				</form>
+
 				<?php if ( $form ) : ?>
-					<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_export_submissions&form_id=' . $form_id ), 'localform_export_submissions_' . $form_id ) ); ?>" class="button"><?php esc_html_e( 'Export XLSX', 'localform' ); ?></a>
+					<form method="get" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="localform-submission-export">
+						<input type="hidden" name="action" value="localform_export_submissions">
+						<input type="hidden" name="form_id" value="<?php echo esc_attr( $form_id ); ?>">
+						<input type="hidden" name="date_from" value="<?php echo esc_attr( $filters['date_from'] ); ?>">
+						<input type="hidden" name="date_to" value="<?php echo esc_attr( $filters['date_to'] ); ?>">
+						<input type="hidden" name="s" value="<?php echo esc_attr( $filters['search'] ); ?>">
+						<?php wp_nonce_field( 'localform_export_submissions_' . $form_id ); ?>
+
+						<label for="localform-export-format" class="screen-reader-text"><?php esc_html_e( 'Export format', 'localform' ); ?></label>
+						<select id="localform-export-format" name="format">
+							<?php foreach ( Export::formats( $form ) as $slug => $label ) : ?>
+								<option value="<?php echo esc_attr( $slug ); ?>"><?php echo esc_html( $label ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<button type="submit" class="button"><?php esc_html_e( 'Export', 'localform' ); ?></button>
+					</form>
 				<?php endif; ?>
-			</form>
+			</div>
 
 			<?php if ( ! $form ) : ?>
 				<p><?php esc_html_e( 'Select a form to view responses.', 'localform' ); ?></p>
@@ -1203,6 +1249,7 @@ class Admin {
 				<?php if ( 'summary' === $view ) : ?>
 					<?php self::render_response_summary( $form ); ?>
 				<?php else : ?>
+				<?php self::render_submissions_pagination( $total, $paged, $filters, $tab_base ); ?>
 				<table class="wp-list-table widefat fixed striped">
 					<thead>
 						<tr>
@@ -1225,7 +1272,7 @@ class Admin {
 									<td>
 										<?php
 										$value = $submission->data[ $field['name'] ] ?? '';
-										echo wp_kses_post( self::format_field_value( $value, $field, $submission ) );
+										echo wp_kses_post( Export::format_field_value( $value, $field, $submission ) );
 										?>
 									</td>
 								<?php endforeach; ?>
@@ -1254,14 +1301,113 @@ class Admin {
 								<?php endforeach; ?>
 								<td><?php echo esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $submission->created_at ) ); ?></td>
 								<td>
+									<a href="<?php echo esc_url( Submission_Print::url( (int) $submission->id ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Print', 'localform' ); ?></a>
+									|
 									<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_delete_submission&submission_id=' . $submission->id . '&form_id=' . $form_id ), 'localform_delete_submission_' . $submission->id ) ); ?>" onclick="return confirm('<?php esc_attr_e( 'Delete this submission?', 'localform' ); ?>');"><?php esc_html_e( 'Delete', 'localform' ); ?></a>
 								</td>
 							</tr>
 						<?php endforeach; ?>
+						<?php if ( ! $submissions ) : ?>
+							<tr>
+								<td colspan="<?php echo esc_attr( (string) ( count( $data_fields ) + count( $extra_columns ) + 3 ) ); ?>">
+									<?php
+									echo esc_html(
+										self::has_submission_filters( $filters )
+											? __( 'No responses match this filter.', 'localform' )
+											: __( 'No responses yet.', 'localform' )
+									);
+									?>
+								</td>
+							</tr>
+						<?php endif; ?>
 					</tbody>
 				</table>
+				<?php self::render_submissions_pagination( $total, $paged, $filters, $tab_base ); ?>
 				<?php endif; ?>
 			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Responses shown per page in the individual view, and per query while an
+	 * export streams.
+	 */
+	private const SUBMISSIONS_PER_PAGE = 50;
+
+	/**
+	 * Reads the responses screen's filters off the request.
+	 *
+	 * The same shape `Submission::get_by_form()` and `Export::download()`
+	 * take, so what is on screen and what is exported can never drift.
+	 *
+	 * @return array{date_from:string,date_to:string,search:string}
+	 */
+	private static function submission_filters_from_request(): array {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list filtering, no state change.
+		return [
+			'date_from' => Submission::sanitize_filter_date( isset( $_GET['date_from'] ) ? sanitize_text_field( wp_unslash( $_GET['date_from'] ) ) : '' ),
+			'date_to'   => Submission::sanitize_filter_date( isset( $_GET['date_to'] ) ? sanitize_text_field( wp_unslash( $_GET['date_to'] ) ) : '' ),
+			'search'    => isset( $_GET['s'] ) ? trim( sanitize_text_field( wp_unslash( $_GET['s'] ) ) ) : '',
+		];
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * Whether any filter is actually narrowing the list.
+	 *
+	 * @param array $filters As returned by submission_filters_from_request().
+	 */
+	private static function has_submission_filters( array $filters ): bool {
+		return '' !== ( $filters['date_from'] ?? '' )
+			|| '' !== ( $filters['date_to'] ?? '' )
+			|| '' !== ( $filters['search'] ?? '' );
+	}
+
+	/**
+	 * Renders the count and page links above and below the responses table.
+	 *
+	 * @param int    $total    Responses matching the current filters.
+	 * @param int    $paged    Page being shown, 1-based.
+	 * @param array  $filters  Active filters, for the wording of the count.
+	 * @param string $tab_base Screen URL carrying page, form and filters.
+	 */
+	private static function render_submissions_pagination( int $total, int $paged, array $filters, string $tab_base ): void {
+		if ( $total <= 0 ) {
+			return;
+		}
+
+		$per_page = self::SUBMISSIONS_PER_PAGE;
+		$pages    = (int) ceil( $total / $per_page );
+
+		$count = self::has_submission_filters( $filters )
+			/* translators: %s: number of responses. */
+			? sprintf( _n( '%s response matches', '%s responses match', $total, 'localform' ), number_format_i18n( $total ) )
+			/* translators: %s: number of responses. */
+			: sprintf( _n( '%s response', '%s responses', $total, 'localform' ), number_format_i18n( $total ) );
+		?>
+		<div class="tablenav">
+			<div class="tablenav-pages<?php echo $pages < 2 ? ' one-page' : ''; ?>">
+				<span class="displaying-num"><?php echo esc_html( $count ); ?></span>
+				<?php if ( $pages > 1 ) : ?>
+					<span class="pagination-links">
+						<?php
+						echo wp_kses_post(
+							paginate_links(
+								[
+									'base'      => $tab_base . '&view=individual&paged=%#%',
+									'format'    => '',
+									'prev_text' => '&lsaquo;',
+									'next_text' => '&rsaquo;',
+									'total'     => $pages,
+									'current'   => $paged,
+								]
+							)
+						);
+						?>
+					</span>
+				<?php endif; ?>
+			</div>
 		</div>
 		<?php
 	}
@@ -1300,6 +1446,22 @@ class Admin {
 				);
 				?>
 			</p>
+
+			<?php if ( ! empty( $summary['capped'] ) ) : ?>
+				<div class="notice notice-info inline">
+					<p>
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %s: number of responses. */
+								__( 'This summary covers the newest %s responses. Older ones are not counted here - the Individual tab and the export still have all of them.', 'localform' ),
+								number_format_i18n( Response_Summary::MAX_SUBMISSIONS )
+							)
+						);
+						?>
+					</p>
+				</div>
+			<?php endif; ?>
 
 			<?php foreach ( $summary['fields'] as $field ) : ?>
 				<div class="localform-summary-card">
@@ -2422,6 +2584,10 @@ class Admin {
 		exit;
 	}
 
+	/**
+	 * Streams a form's responses in the format the admin chose, honouring the
+	 * filters the Responses screen was showing when they hit Export.
+	 */
 	public static function export_submissions(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
@@ -2436,59 +2602,24 @@ class Admin {
 			wp_die( esc_html__( 'Form not found.', 'localform' ) );
 		}
 
-		$submissions = Submission::get_by_form( $form_id, [ 'limit' => 10000 ] );
-
-		// Text blocks are static content, not submitted data - exclude them from the export columns.
-		$data_fields = array_filter( $form->fields, fn( $field ) => ! in_array( $field['type'], Form::static_field_types(), true ) );
-
-		$headers = [ __( 'Submission ID', 'localform' ), __( 'Date', 'localform' ) ];
-		foreach ( $data_fields as $field ) {
-			$headers[] = $field['label'];
+		$format = isset( $_GET['format'] ) ? sanitize_key( wp_unslash( $_GET['format'] ) ) : 'xlsx';
+		if ( ! Export::is_valid_format( $format, $form ) ) {
+			$format = 'xlsx';
 		}
 
-		/**
-		 * Filters the column headers of the submissions XLSX export.
-		 *
-		 * Must stay in sync with `localform_export_row` - both receive the
-		 * same $form so an add-on can append matching columns to each.
-		 *
-		 * @since 0.6.0
-		 *
-		 * @param string[] $headers Column headers.
-		 * @param object   $form    The form record.
-		 */
-		$headers = (array) apply_filters( 'localform_export_headers', $headers, $form );
-
-		$rows = [];
-		foreach ( $submissions as $submission ) {
-			$row = [
-				$submission->id,
-				mysql2date( 'Y-m-d H:i:s', $submission->created_at ),
-			];
-
-			foreach ( $data_fields as $field ) {
-				$value   = $submission->data[ $field['name'] ] ?? '';
-				$display = self::format_field_value( $value, $field, $submission );
-				// XLSX cells are plain text - undo the HTML-escaping/markup
-				// format_field_value() applies for the (HTML) submissions table.
-				$row[] = html_entity_decode( wp_strip_all_tags( $display ), ENT_QUOTES );
-			}
-
-			/**
-			 * Filters a single row of the submissions XLSX export.
-			 *
-			 * @since 0.6.0
-			 *
-			 * @param array  $row        Cell values, aligned with `localform_export_headers`.
-			 * @param object $submission The submission record (data already decoded).
-			 * @param object $form       The form record.
-			 */
-			$rows[] = (array) apply_filters( 'localform_export_row', $row, $submission, $form );
+		// An export can outlast the default limits on a form with a long
+		// history; nothing below this point produces further output.
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- disabled on some hosts, and a slow export is better than none.
 		}
 
-		$filename = sanitize_file_name( $form->title ) . '-' . gmdate( 'Y-m-d' );
+		while ( ob_get_level() > 0 ) {
+			ob_end_clean();
+		}
 
-		XLSX_Export::download( $filename, $headers, $rows );
+		nocache_headers();
+
+		Export::download( $form, $format, self::submission_filters_from_request() );
 	}
 
 	/**

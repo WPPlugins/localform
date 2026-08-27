@@ -2,7 +2,7 @@
 /**
  * Plugin Name: LocalForm - Form Builder for Contact Forms, Surveys & Event Registration
  * Description: Self-hosted form builder for surveys, sign-ups and event registration - a Google Forms alternative that keeps every response on your own site, with webhooks to send it anywhere else.
- * Version: 2.4.1
+ * Version: 2.5.0
  * Requires at least: 6.5
  * Requires PHP: 7.4
  * Author: thexerox
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LOCALFORM_VERSION', '2.4.1' );
+define( 'LOCALFORM_VERSION', '2.5.0' );
 define( 'LOCALFORM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_FILE', __FILE__ );
@@ -112,6 +112,9 @@ add_action(
 		LocalForm\Embed::init();
 		LocalForm\Rest_Api::init();
 		LocalForm\Abilities::init();
+		LocalForm\Privacy::init();
+		LocalForm\Submission_Print::init();
+		LocalForm\CLI::init();
 		LocalForm\Review_Request::init();
 		// Last, so its menu item lands at the bottom of LocalForm's own menu.
 		LocalForm\Promotion::init();

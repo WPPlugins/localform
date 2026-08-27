@@ -2177,6 +2177,33 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   min-width: 220px;
 }
 
+/* Responses toolbar: filters on the left, export on the right, wrapping to
+   their own rows before either one gets squeezed. */
+.localform-submission-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.localform-submission-toolbar .localform-submission-filter {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.localform-submission-toolbar .localform-submission-export {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.localform-submission-filter input[type="date"],
+.localform-submission-filter input[type="search"] {
+  min-height: 30px;
+}
+
 .localform-tag-badge {
   display: inline-block;
   margin: 0 4px 4px 0;

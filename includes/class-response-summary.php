@@ -11,9 +11,15 @@ class Response_Summary {
 	private const CACHE_PREFIX = 'localform_summary_';
 
 	/**
-	 * Upper bound on submissions read per summary, mirroring the XLSX export cap.
+	 * Upper bound on submissions read per summary.
+	 *
+	 * Unlike an export, which streams and has no ceiling, a summary holds
+	 * every answer in memory to aggregate it. Past this point the newest
+	 * responses are summarized and the rest left out - `summarize()` reports
+	 * `capped` so a caller can say so rather than quietly showing a partial
+	 * picture as the whole.
 	 */
-	private const MAX_SUBMISSIONS = 10000;
+	public const MAX_SUBMISSIONS = 10000;
 
 	private const TEXT_SAMPLE_SIZE = 5;
 
@@ -25,25 +31,52 @@ class Response_Summary {
 	 * Builds (or returns the cached) summary for a form.
 	 *
 	 * @param object $form The form record from Form::get().
-	 * @return array{total:int,fields:array<int,array<string,mixed>>}
+	 * @return array{total:int,capped:bool,fields:array<int,array<string,mixed>>}
 	 */
 	public static function summarize( object $form ): array {
 		$form_id = (int) $form->id;
 		$cached  = get_transient( self::CACHE_PREFIX . $form_id );
-		if ( is_array( $cached ) ) {
+		if ( is_array( $cached ) && isset( $cached['capped'] ) ) {
 			return $cached;
 		}
 
-		// Newest first, so the first free-text answers seen are the latest.
-		$submissions = Submission::get_by_form(
+		$summary = self::summarize_submissions( $form, self::read_for_summary( $form_id ) );
+
+		set_transient( self::CACHE_PREFIX . $form_id, $summary, HOUR_IN_SECONDS );
+
+		return $summary;
+	}
+
+	/**
+	 * Reads the submissions a summary is built from, newest first so the
+	 * first free-text answers seen are the latest.
+	 *
+	 * @param int   $form_id Owning form.
+	 * @param array $args    Submission filters, as `Submission::get_by_form()` takes them.
+	 */
+	public static function read_for_summary( int $form_id, array $args = [] ): array {
+		return Submission::get_by_form(
 			$form_id,
-			[
+			$args + [
 				'limit'   => self::MAX_SUBMISSIONS,
 				'orderby' => 'id',
 				'order'   => 'DESC',
 			]
 		);
+	}
 
+	/**
+	 * Aggregates a set of submissions that is already in hand.
+	 *
+	 * Split out from `summarize()` so an export can summarize the responses a
+	 * filter left rather than the form's whole history, and without touching
+	 * the cached whole-form summary the screen reads.
+	 *
+	 * @param object $form        The form record.
+	 * @param array  $submissions Decoded submission records, newest first.
+	 * @return array{total:int,capped:bool,fields:array<int,array<string,mixed>>}
+	 */
+	public static function summarize_submissions( object $form, array $submissions ): array {
 		$data_fields = array_filter(
 			(array) $form->fields,
 			fn( $field ) => ! in_array( $field['type'], Form::static_field_types(), true )
@@ -51,14 +84,13 @@ class Response_Summary {
 
 		$summary = [
 			'total'  => count( $submissions ),
+			'capped' => count( $submissions ) >= self::MAX_SUBMISSIONS,
 			'fields' => [],
 		];
 
 		foreach ( $data_fields as $field ) {
 			$summary['fields'][] = self::summarize_field( $field, $submissions );
 		}
-
-		set_transient( self::CACHE_PREFIX . $form_id, $summary, HOUR_IN_SECONDS );
 
 		return $summary;
 	}
