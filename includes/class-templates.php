@@ -20,7 +20,7 @@ class Templates {
 	/**
 	 * Every available template, keyed by slug.
 	 *
-	 * @return array<string, array{label: string, description: string, title: string, fields: array<int, array<string, mixed>>}>
+	 * @return array<string, array{label: string, description: string, title: string, quiz?: array<string, mixed>, fields: array<int, array<string, mixed>>}>
 	 */
 	public static function all(): array {
 		$templates = [
@@ -129,6 +129,79 @@ class Templates {
 					],
 				],
 			],
+			'quiz'       => [
+				'label'       => __( 'Quiz', 'localform' ),
+				'description' => __( 'Marked questions with an answer key, a pass mark and a score at the end.', 'localform' ),
+				'title'       => __( 'Knowledge check', 'localform' ),
+				// The one template that arrives with quiz mode already on -
+				// an answer key on questions that are not being marked would
+				// look like a bug rather than a starting point.
+				'quiz'        => [
+					'enabled'   => true,
+					'pass_mark' => 70,
+				],
+				'fields'      => [
+					[
+						'label'    => __( 'Your name', 'localform' ),
+						'name'     => 'name',
+						'type'     => 'text',
+						'required' => true,
+					],
+					[
+						'label'    => __( 'Your email', 'localform' ),
+						'name'     => 'email',
+						'type'     => 'email',
+						'required' => true,
+					],
+					[
+						'label'         => __( 'Who is responsible for reporting an incident?', 'localform' ),
+						'name'          => 'incident_reporting',
+						'type'          => 'radio',
+						'required'      => true,
+						'options'       => [
+							__( 'Only the team leader', 'localform' ),
+							__( 'Whoever witnessed it', 'localform' ),
+							__( 'Nobody, unless someone was hurt', 'localform' ),
+						],
+						'quiz_answers'  => [ __( 'Whoever witnessed it', 'localform' ) ],
+						'quiz_points'   => 1,
+						'quiz_feedback' => __( 'Anyone who witnesses an incident reports it, the same day where possible.', 'localform' ),
+					],
+					[
+						'label'         => __( 'Which of these belong in the report?', 'localform' ),
+						'name'          => 'report_contents',
+						'type'          => 'checkbox',
+						'required'      => true,
+						'options'       => [
+							__( 'What happened, in order', 'localform' ),
+							__( 'The date and time', 'localform' ),
+							__( 'Your opinion of who was at fault', 'localform' ),
+						],
+						'quiz_answers'  => [
+							__( 'What happened, in order', 'localform' ),
+							__( 'The date and time', 'localform' ),
+						],
+						'quiz_points'   => 2,
+						'quiz_feedback' => __( 'A report records what happened and when. Fault is decided afterwards, by someone reading the facts.', 'localform' ),
+					],
+					[
+						'label'        => __( 'Within how many hours must a report be filed?', 'localform' ),
+						'name'         => 'report_deadline',
+						'type'         => 'number',
+						'required'     => true,
+						'min_value'    => 0,
+						'max_value'    => 168,
+						'quiz_answers' => [ '24' ],
+						'quiz_points'  => 1,
+					],
+					[
+						'label'    => __( 'Anything you are still unsure about?', 'localform' ),
+						'name'     => 'questions',
+						'type'     => 'textarea',
+						'required' => false,
+					],
+				],
+			],
 			'rsvp'       => [
 				'label'       => __( 'RSVP', 'localform' ),
 				'description' => __( 'The short version: are you coming, and who with?', 'localform' ),
@@ -186,7 +259,7 @@ class Templates {
 	/**
 	 * One template by slug, or null when the slug is unknown.
 	 *
-	 * @return array{label: string, description: string, title: string, fields: array<int, array<string, mixed>>}|null
+	 * @return array{label: string, description: string, title: string, quiz?: array<string, mixed>, fields: array<int, array<string, mixed>>}|null
 	 */
 	public static function get( string $slug ): ?array {
 		$templates = self::all();

@@ -676,6 +676,49 @@
   margin: 0 0 0.75em;
 }
 
+/* Shown above a restricted form to someone who is only seeing it because they
+   manage forms - so "it works for me" is never mistaken for "it works". */
+.localform-preview-notice {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto 12px;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid #d98300;
+  border-radius: 4px;
+  background: #fff6e5;
+  color: #4a3200;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* Sign-in prompt shown instead of a form that is only open to members. */
+.localform-login-action {
+  margin: 1.25rem 0 0;
+}
+
+.localform-wrapper:not(.localform-use-theme) .localform-login-action .localform-button {
+  display: inline-block;
+  min-width: 140px;
+  padding: 0.75rem 1.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--lf-primary);
+  border-radius: 4px;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+
+.localform-wrapper:not(.localform-use-theme) .localform-login-action .localform-button:hover {
+  background: var(--lf-primary-dark);
+  color: #fff;
+}
+
+.localform-wrapper:not(.localform-use-theme) .localform-login-action .localform-button:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(98, 100, 167, 0.4);
+}
+
 .localform-footer {
   width: 100%;
   max-width: 640px;
@@ -747,4 +790,127 @@
 .localform-font-lg:not(.localform-use-theme) textarea,
 .localform-font-lg:not(.localform-use-theme) select {
   font-size: 1.125rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Quiz result
+
+   Appended to the success message after a graded submission, inside the same
+   .localform-messages box - so it inherits the success colours and only has to
+   set out the score and the review of the answers.
+   ------------------------------------------------------------------------ */
+
+.localform-quiz-result {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid currentColor;
+  /* The rule is a divider, not a line to read; the message's own colour at
+     full strength would draw the eye away from the score under it. */
+  border-top-color: color-mix(in srgb, currentColor 25%, transparent);
+  text-align: left;
+}
+
+.localform-quiz-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.localform-quiz-score-label {
+  font-size: 0.9em;
+  opacity: 0.8;
+}
+
+.localform-quiz-score-value {
+  font-size: 1.6em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.localform-quiz-outcome {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: 600;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.localform-quiz-score.is-passed .localform-quiz-outcome {
+  background: #dff6dd;
+  color: #0b6a0b;
+}
+
+.localform-quiz-score.is-failed .localform-quiz-outcome {
+  background: #fde7e9;
+  color: #a4262c;
+}
+
+/* A form that shows the review but not the score still needs the list to
+   start clear of the message above it. */
+.localform-quiz-review {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.localform-quiz-review-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.localform-quiz-review-item:first-child {
+  border-top: 0;
+}
+
+.localform-quiz-review-mark {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+  color: #fff;
+}
+
+.localform-quiz-review-item.is-correct .localform-quiz-review-mark {
+  background: #107c10;
+}
+
+.localform-quiz-review-item.is-incorrect .localform-quiz-review-mark {
+  background: #a4262c;
+}
+
+.localform-quiz-review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.localform-quiz-review-question {
+  font-weight: 600;
+}
+
+.localform-quiz-review-answer,
+.localform-quiz-review-expected,
+.localform-quiz-review-feedback {
+  font-size: 0.9em;
+}
+
+.localform-quiz-review-answer,
+.localform-quiz-review-expected {
+  opacity: 0.85;
+}
+
+.localform-quiz-review-feedback {
+  margin-top: 4px;
+  font-style: italic;
+  opacity: 0.9;
 }

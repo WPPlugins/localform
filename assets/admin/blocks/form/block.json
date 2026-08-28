@@ -1,0 +1,32 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "localform/form",
+	"title": "LocalForm",
+	"category": "localform",
+	"icon": "feedback",
+	"description": "Embed one of your LocalForm forms - a contact form, survey or event registration.",
+	"keywords": [ "form", "survey", "contact", "registration", "event" ],
+	"textdomain": "localform",
+	"attributes": {
+		"formId": {
+			"type": "number",
+			"default": 0
+		}
+	},
+	"supports": {
+		"html": false,
+		"anchor": true,
+		"align": [ "wide", "full" ],
+		"spacing": {
+			"margin": true,
+			"padding": true
+		}
+	},
+	"example": {
+		"attributes": {
+			"formId": 0
+		}
+	},
+	"editorScript": "localform-block-form"
+}

@@ -82,8 +82,26 @@ class Export {
 	 * @param object $form The form record.
 	 * @return string[] Column headers.
 	 */
+	/**
+	 * Whether this export carries a "Submitted by" column.
+	 *
+	 * headers() and row() must agree on this for every row of one file, so
+	 * rows() settles it once and hands the answer down - like data_fields(),
+	 * and for the same reason: a streamed export would otherwise ask the
+	 * database again for every response it writes.
+	 *
+	 * @param object $form The form record.
+	 */
+	public static function includes_submitter( object $form ): bool {
+		return Submission::has_attributed_responses( (int) $form->id );
+	}
+
 	public static function headers( object $form ): array {
 		$headers = [ __( 'Submission ID', 'localform' ), __( 'Date', 'localform' ) ];
+
+		if ( self::includes_submitter( $form ) ) {
+			$headers[] = __( 'Submitted by', 'localform' );
+		}
 
 		foreach ( self::data_fields( $form ) as $field ) {
 			$headers[] = $field['label'];
@@ -110,15 +128,23 @@ class Export {
 	 * @param object     $form        The form record.
 	 * @param array|null $data_fields Pre-computed data_fields(), to save
 	 *                                recomputing it per row while streaming.
+	 * @param bool|null  $with_submitter Pre-computed includes_submitter(), for
+	 *                                the same reason. Must match what
+	 *                                headers() decided for this form.
 	 * @return array Cell values.
 	 */
-	public static function row( object $submission, object $form, ?array $data_fields = null ): array {
-		$data_fields = $data_fields ?? self::data_fields( $form );
+	public static function row( object $submission, object $form, ?array $data_fields = null, ?bool $with_submitter = null ): array {
+		$data_fields    = $data_fields ?? self::data_fields( $form );
+		$with_submitter = $with_submitter ?? self::includes_submitter( $form );
 
 		$row = [
 			$submission->id,
 			mysql2date( 'Y-m-d H:i:s', $submission->created_at ),
 		];
+
+		if ( $with_submitter ) {
+			$row[] = Submission::submitter_name( $submission );
+		}
 
 		foreach ( $data_fields as $field ) {
 			$value   = $submission->data[ $field['name'] ] ?? '';
@@ -148,10 +174,11 @@ class Export {
 	 * @return \Generator<array> Cell rows.
 	 */
 	public static function rows( object $form, array $args = [] ): \Generator {
-		$data_fields = self::data_fields( $form );
+		$data_fields    = self::data_fields( $form );
+		$with_submitter = self::includes_submitter( $form );
 
 		foreach ( Submission::stream_by_form( (int) $form->id, $args, self::BATCH_SIZE ) as $submission ) {
-			yield self::row( $submission, $form, $data_fields );
+			yield self::row( $submission, $form, $data_fields, $with_submitter );
 		}
 	}
 
@@ -316,6 +343,12 @@ class Export {
 			];
 		}
 
+		if ( ! empty( $summary['quiz'] ) ) {
+			foreach ( self::summary_quiz_rows( $summary['quiz'] ) as $row ) {
+				$rows[] = $row;
+			}
+		}
+
 		$rows[] = [];
 		$rows[] = [
 			__( 'Question', 'localform' ),
@@ -327,6 +360,57 @@ class Export {
 		foreach ( $summary['fields'] as $field ) {
 			foreach ( self::summary_field_rows( $field ) as $row ) {
 				$rows[] = $row;
+			}
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * A quiz's results as summary rows: how the group did, then how each
+	 * marked question fared.
+	 *
+	 * Percentages go out as numbers, not as "80%" strings - this sheet is
+	 * where someone charts a pass rate over four intakes, and a string will
+	 * not average.
+	 *
+	 * @param array $quiz A result from `Quiz::summarize()`.
+	 * @return array Row arrays.
+	 */
+	private static function summary_quiz_rows( array $quiz ): array {
+		$graded = (int) $quiz['graded'];
+
+		$rows = [
+			[],
+			[ __( 'Quiz', 'localform' ), '', '', '' ],
+			[ __( 'Graded responses', 'localform' ), $graded, '', '' ],
+			[ __( 'Average score', 'localform' ), $quiz['average'], '', '' ],
+			[ __( 'Lowest score', 'localform' ), $quiz['lowest'], '', '' ],
+			[ __( 'Highest score', 'localform' ), $quiz['highest'], '', '' ],
+		];
+
+		if ( (int) $quiz['pass_mark'] > 0 ) {
+			$rows[] = [ __( 'Pass mark', 'localform' ), (int) $quiz['pass_mark'], '', '' ];
+			$rows[] = [ __( 'Passed', 'localform' ), (int) $quiz['passed'], '', '' ];
+			$rows[] = [ __( 'Not passed', 'localform' ), (int) $quiz['failed'], '', '' ];
+		}
+
+		if ( ! empty( $quiz['questions'] ) ) {
+			$rows[] = [];
+			$rows[] = [
+				__( 'Marked question', 'localform' ),
+				__( 'Correct', 'localform' ),
+				__( 'Graded', 'localform' ),
+				__( 'Share correct', 'localform' ),
+			];
+
+			foreach ( $quiz['questions'] as $question ) {
+				$rows[] = [
+					(string) $question['label'],
+					(int) $question['correct'],
+					$graded,
+					$graded > 0 ? round( 100 * $question['correct'] / $graded ) : 0,
+				];
 			}
 		}
 

@@ -108,7 +108,7 @@ class XLSX_Export {
 
 		$zip->close();
 
-		$xlsx = file_get_contents( $zip_file );
+		$xlsx = file_get_contents( $zip_file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local temp file this method just wrote, never a URL.
 
 		// Clean up temp file.
 		wp_delete_file( $zip_file );

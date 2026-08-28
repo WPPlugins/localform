@@ -100,6 +100,19 @@ class Page {
 		return is_wp_error( $parent_id ) ? 0 : (int) $parent_id;
 	}
 
+	/**
+	 * The public URL of a form's own page, or '' when it has none yet.
+	 */
+	public static function form_url( object $form ): string {
+		if ( empty( $form->page_id ) ) {
+			return '';
+		}
+
+		$url = get_permalink( (int) $form->page_id );
+
+		return is_string( $url ) ? $url : '';
+	}
+
 	public static function get_form_by_query(): ?object {
 		if ( self::$form_resolved ) {
 			return self::$cached_form;

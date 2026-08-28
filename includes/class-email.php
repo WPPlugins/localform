@@ -90,7 +90,16 @@ class Email {
 			) . "\n";
 		}
 
-		wp_mail( $to, $subject, $body, self::get_mail_headers() );
+		Email_Log::send(
+			'admin',
+			$to,
+			$subject,
+			$body,
+			self::get_mail_headers(),
+			[],
+			isset( $form->id ) ? (int) $form->id : null,
+			$submission_id
+		);
 	}
 
 	private static function send_confirmation( object $form, array $data, array $settings ): void {
@@ -173,18 +182,46 @@ class Email {
 				return;
 			}
 
-			wp_mail(
+			Email_Log::send(
+				'confirmation',
 				$mail['to'],
 				(string) ( $mail['subject'] ?? $subject ),
 				(string) ( $mail['body'] ?? $body ),
 				self::get_mail_headers(),
-				array_values( (array) ( $mail['attachments'] ?? $attachments ) )
+				array_values( (array) ( $mail['attachments'] ?? $attachments ) ),
+				isset( $form->id ) ? (int) $form->id : null
 			);
 		} finally {
 			if ( $ics_path ) {
 				Calendar::discard( $ics_path );
 			}
 		}
+	}
+
+	/**
+	 * Send a test message, from the same address and through the same log as
+	 * every notification.
+	 *
+	 * Deliberately not gated on the global "Send notification emails" switch:
+	 * checking that mail leaves the site at all is exactly what someone does
+	 * before turning notifications on.
+	 *
+	 * @param string $to Recipient address.
+	 * @return bool Whether the mailer accepted the message.
+	 */
+	public static function send_test( string $to ): bool {
+		$site = wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES );
+
+		$subject = sprintf(
+			/* translators: %s: site name */
+			__( '[%s] LocalForm test email', 'localform' ),
+			$site
+		);
+
+		$body = __( 'This is a test message from LocalForm.', 'localform' ) . "\n\n"
+			. __( 'If you are reading it, the site can send the notifications and confirmations your forms are configured for.', 'localform' ) . "\n";
+
+		return Email_Log::send( 'test', $to, $subject, $body, self::get_mail_headers() );
 	}
 
 	/**

@@ -35,7 +35,19 @@ class Form {
 	 *
 	 * @var list<string>
 	 */
-	public const RICH_TEXT_KEYS = [ 'description', 'content', 'success_message', 'closed_message' ];
+	public const RICH_TEXT_KEYS = [ 'description', 'content', 'success_message', 'closed_message', 'access_message' ];
+
+	/**
+	 * Who may fill a form in.
+	 *
+	 * - `public`  - anyone with the link. The default, and what every form was
+	 *               before there was a choice.
+	 * - `members` - anyone signed in to this site, whatever their role.
+	 * - `roles`   - only the roles listed in `access_roles`.
+	 *
+	 * @var list<string>
+	 */
+	public const ACCESS_MODES = [ 'public', 'members', 'roles' ];
 
 	public static function table(): string {
 		global $wpdb;
@@ -48,6 +60,8 @@ class Form {
 		$row->custom_fields  = json_decode( (string) $row->custom_fields, true ) ?: [];
 		$row->tags           = json_decode( (string) $row->tags, true ) ?: [];
 		$row->notifications  = json_decode( (string) ( $row->notifications ?? '' ), true ) ?: [];
+		$row->quiz           = json_decode( (string) ( $row->quiz ?? '' ), true ) ?: [];
+		$row->access_roles   = json_decode( (string) ( $row->access_roles ?? '' ), true ) ?: [];
 		return $row;
 	}
 
@@ -144,8 +158,17 @@ class Form {
 			'max_submissions'   => ! empty( $data['max_submissions'] ) && (int) $data['max_submissions'] > 0 ? (int) $data['max_submissions'] : null,
 			'registration_opens'  => self::sanitize_datetime( $data['registration_opens'] ?? '' ),
 			'registration_closes' => self::sanitize_datetime( $data['registration_closes'] ?? '' ),
+			// Absent means yes: a form built by an import, a template or an
+			// older API caller is one nobody asked to close.
+			'accepting_responses' => isset( $data['accepting_responses'] ) ? (int) (bool) $data['accepting_responses'] : 1,
+			// Absent means public: a restriction nobody asked for is never
+			// added to a form by an import, a template or an older API caller.
+			'access'            => self::sanitize_access( $data['access'] ?? '' ),
+			'access_roles'      => wp_json_encode( self::sanitize_access_roles( $data['access_roles'] ?? [] ) ),
+			'access_message'    => wp_kses_post( $data['access_message'] ?? '' ),
 			'closed_message'    => wp_kses_post( $data['closed_message'] ?? '' ),
 			'notifications'     => wp_json_encode( self::sanitize_notifications( (array) ( $data['notifications'] ?? [] ) ) ),
+			'quiz'              => wp_json_encode( Quiz::sanitize_settings( $data['quiz'] ?? [] ) ),
 			'redirect_url'      => ! empty( $data['redirect_url'] ) ? esc_url_raw( $data['redirect_url'] ) : null,
 			// NULL means "no choice made": the form follows the global default.
 			'light_mode'        => ( ! isset( $data['light_mode'] ) || '' === $data['light_mode'] ) ? null : (int) (bool) $data['light_mode'],
@@ -176,6 +199,13 @@ class Form {
 			if ( false === $result ) {
 				throw new \Exception( esc_html__( 'Failed to update the form in the database.', 'localform' ) );
 			}
+
+			// The summary is built from the form as much as from the answers -
+			// its labels, its options and, on a quiz, its answer key. Editing
+			// any of them makes the cached one wrong, and correcting a key is
+			// exactly when someone goes to look at the summary again.
+			Response_Summary::invalidate( $id );
+
 			return $id;
 		}
 
@@ -213,8 +243,13 @@ class Form {
 			'max_submissions'   => $form->max_submissions ?? null,
 			'registration_opens'  => $form->registration_opens ?? '',
 			'registration_closes' => $form->registration_closes ?? '',
+			'accepting_responses' => ! isset( $form->accepting_responses ) || (bool) $form->accepting_responses,
+			'access'            => self::access_mode( $form ),
+			'access_roles'      => self::access_roles( $form ),
+			'access_message'    => $form->access_message ?? '',
 			'closed_message'    => $form->closed_message ?? '',
 			'notifications'     => $form->notifications ?? [],
+			'quiz'              => $form->quiz ?? [],
 			'redirect_url'      => $form->redirect_url ?? '',
 			'light_mode'        => $form->light_mode ?? null,
 			'status'            => 'draft',
@@ -343,17 +378,42 @@ class Form {
 	/**
 	 * Whether a form currently accepts submissions, and why not.
 	 *
+	 * This is the single gate: the renderers consult it before drawing a form
+	 * and Submission_Handler consults it again before accepting one, so a rule
+	 * added here is enforced on the server as well as hidden in the page. A
+	 * check that only ran at render time would leave the AJAX endpoint open.
+	 *
 	 * The capacity check only applies when submissions are saved - in
 	 * webhook-only mode there is no local count to compare against.
 	 *
 	 * @return array{open: bool, reason: string|null} Reason is one of
-	 *               'not_open', 'closed', 'full', or null when open.
+	 *               'login_required', 'role_required', 'not_open', 'closed',
+	 *               'full', or null when open.
 	 */
 	public static function is_accepting( object $form ): array {
 		$now       = current_time( 'mysql' );
 		$accepting = [ 'open' => true, 'reason' => null ];
 
-		if ( ! empty( $form->registration_opens ) && $now < $form->registration_opens ) {
+		// First, and before anything that would describe the form: a visitor
+		// who may not see this form at all should not be told from the closed
+		// message whether it is full, or when it opens.
+		//
+		// Two reasons rather than one, because the remedy differs. Somebody
+		// signed out can do something about it; somebody signed in with the
+		// wrong role cannot, and offering them a sign-in link would send them
+		// round a loop they are already at the end of.
+		//
+		// Anyone who can manage forms is let through either way, so a
+		// restricted form can be previewed without keeping a test account -
+		// access_bypassed() is how the renderer knows to say so.
+		if ( self::is_restricted( $form ) && ! self::user_may_submit( $form ) && ! Capabilities::can_manage() ) {
+			$accepting = [
+				'open'   => false,
+				'reason' => is_user_logged_in() ? 'role_required' : 'login_required',
+			];
+		} elseif ( isset( $form->accepting_responses ) && ! (int) $form->accepting_responses ) {
+			$accepting = [ 'open' => false, 'reason' => 'closed' ];
+		} elseif ( ! empty( $form->registration_opens ) && $now < $form->registration_opens ) {
 			$accepting = [ 'open' => false, 'reason' => 'not_open' ];
 		} elseif ( ! empty( $form->registration_closes ) && $now >= $form->registration_closes ) {
 			$accepting = [ 'open' => false, 'reason' => 'closed' ];
@@ -378,6 +438,217 @@ class Form {
 		 * @param object $form      The form record.
 		 */
 		return (array) apply_filters( 'localform_is_accepting', $accepting, $form );
+	}
+
+	/**
+	 * Whether the form's own accepting-responses switch is on.
+	 *
+	 * Separate from is_accepting(), which answers the wider question of
+	 * whether a visitor can submit right now - dates and capacity included.
+	 * This one is just the switch, which is what a list screen labels and what
+	 * the toggle flips.
+	 */
+	public static function accepts_responses( object $form ): bool {
+		return ! isset( $form->accepting_responses ) || (bool) (int) $form->accepting_responses;
+	}
+
+	/**
+	 * A form's access mode, always one of ACCESS_MODES.
+	 *
+	 * The setting alone - it says nothing about who is asking. user_may_submit()
+	 * is what pairs it with the current visitor.
+	 */
+	public static function access_mode( object $form ): string {
+		$mode = (string) ( $form->access ?? 'public' );
+
+		return in_array( $mode, self::ACCESS_MODES, true ) ? $mode : 'public';
+	}
+
+	/**
+	 * Whether this form is closed to some visitors - anything but `public`.
+	 */
+	public static function is_restricted( object $form ): bool {
+		return 'public' !== self::access_mode( $form );
+	}
+
+	/**
+	 * The role slugs a `roles` form is limited to.
+	 *
+	 * @return list<string>
+	 */
+	public static function access_roles( object $form ): array {
+		return array_values( (array) ( $form->access_roles ?? [] ) );
+	}
+
+	/**
+	 * The form's roles as people read them, translated, in the site's own
+	 * order. A slug with no role behind it any more is shown as the slug, so a
+	 * deleted role is visible rather than silently missing from the list.
+	 *
+	 * @return list<string>
+	 */
+	public static function access_role_names( object $form ): array {
+		$names = wp_roles()->get_names();
+		$out   = [];
+
+		foreach ( self::access_roles( $form ) as $slug ) {
+			$out[] = isset( $names[ $slug ] ) ? translate_user_role( $names[ $slug ] ) : $slug;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Role slugs on this form that no longer exist on the site.
+	 *
+	 * A role can be deleted, or come from a plugin that has since been turned
+	 * off, and a form left pointing only at those matches nobody - it is shut
+	 * without anybody having shut it. The builder warns rather than letting
+	 * that happen quietly.
+	 *
+	 * @return list<string>
+	 */
+	public static function missing_access_roles( object $form ): array {
+		if ( 'roles' !== self::access_mode( $form ) ) {
+			return [];
+		}
+
+		$known = array_keys( wp_roles()->get_names() );
+
+		return array_values( array_diff( self::access_roles( $form ), $known ) );
+	}
+
+	/**
+	 * Whether this visitor is allowed to fill this form in.
+	 *
+	 * The rule itself, with no allowance for who is asking beyond their roles -
+	 * is_accepting() is where the manage-forms bypass is applied, so that this
+	 * stays the honest answer to "would an ordinary visitor get in?" and can be
+	 * used to decide whether to warn someone that they are being let through.
+	 *
+	 * @param object   $form    The form record.
+	 * @param int|null $user_id Whose access to test. Null means the current
+	 *                          visitor.
+	 */
+	public static function user_may_submit( object $form, ?int $user_id = null ): bool {
+		$mode = self::access_mode( $form );
+
+		if ( 'public' === $mode ) {
+			return true;
+		}
+
+		$user = null === $user_id ? wp_get_current_user() : get_userdata( $user_id );
+
+		if ( ! $user || ! $user->exists() ) {
+			return false;
+		}
+
+		if ( 'members' === $mode ) {
+			return true;
+		}
+
+		$allowed = self::access_roles( $form );
+
+		// A `roles` form that names none is not a form everybody may fill in -
+		// it is one nobody has finished configuring. Treat it as members-only
+		// rather than throwing the doors open on an empty list.
+		if ( ! $allowed ) {
+			return true;
+		}
+
+		// Users can hold several roles; holding any one of the listed ones is
+		// enough.
+		$may = (bool) array_intersect( (array) $user->roles, $allowed );
+
+		/**
+		 * Filters whether one visitor may fill in a restricted form.
+		 *
+		 * For a rule roles cannot express - a membership tier, a group, a
+		 * course enrolment. Runs only on a restricted form, after the role
+		 * check, and never on a public one.
+		 *
+		 * @since 2.6.0
+		 *
+		 * @param bool     $may  Whether the role check let them through.
+		 * @param object   $form The form record.
+		 * @param \WP_User $user The visitor.
+		 */
+		return (bool) apply_filters( 'localform_user_may_submit', $may, $form, $user );
+	}
+
+	/**
+	 * Whether this visitor is only getting in because they manage forms.
+	 *
+	 * True for somebody who would otherwise be turned away, so the renderer can
+	 * say so: an administrator who could not preview a members-only form would
+	 * have to make a test account to see their own work, but one who is quietly
+	 * let through has no way to tell that everybody else is being refused.
+	 */
+	public static function access_bypassed( object $form ): bool {
+		return self::is_restricted( $form )
+			&& ! self::user_may_submit( $form )
+			&& Capabilities::can_manage();
+	}
+
+	/**
+	 * Reduce an access mode to one this code recognizes.
+	 */
+	public static function sanitize_access( $mode ): string {
+		$mode = is_string( $mode ) ? strtolower( trim( $mode ) ) : '';
+
+		return in_array( $mode, self::ACCESS_MODES, true ) ? $mode : 'public';
+	}
+
+	/**
+	 * Reduce a list of role slugs to sanitized, unique keys.
+	 *
+	 * Roles that do not exist are kept rather than dropped: a role can be
+	 * missing because its plugin is temporarily off, and silently editing the
+	 * list on every save would lose the setting for good. missing_access_roles()
+	 * is what surfaces them.
+	 *
+	 * @param mixed $roles Raw role slugs.
+	 * @return list<string>
+	 */
+	public static function sanitize_access_roles( $roles ): array {
+		if ( ! is_array( $roles ) ) {
+			return [];
+		}
+
+		$clean = [];
+
+		foreach ( $roles as $role ) {
+			if ( ! is_scalar( $role ) ) {
+				continue;
+			}
+			$slug = sanitize_key( (string) $role );
+			if ( '' !== $slug ) {
+				$clean[ $slug ] = true;
+			}
+		}
+
+		return array_keys( $clean );
+	}
+
+	/**
+	 * Flip the accepting-responses switch without rewriting the whole form.
+	 *
+	 * A one-column update rather than a save(): the switch is reached from a
+	 * list screen that never loaded the questions, and round-tripping them
+	 * through save() to change a boolean is how a form loses a field.
+	 */
+	public static function set_accepting( int $id, bool $accepting ): bool {
+		global $wpdb;
+
+		$updated = $wpdb->update(
+			self::table(),
+			[ 'accepting_responses' => $accepting ? 1 : 0 ],
+			[ 'id' => $id ],
+			[ '%d' ],
+			[ '%d' ]
+		);
+
+		return false !== $updated;
 	}
 
 	/**
@@ -411,6 +682,22 @@ class Form {
 	 * accepting submissions. The per-form closed message wins when set.
 	 */
 	public static function closed_message( object $form, ?string $reason ): string {
+		// Ahead of the form's own closed message, which is written about
+		// registration being closed and would read as a lie to someone who is
+		// simply not signed in yet. The form is not closed; they are not in.
+		if ( 'login_required' === $reason || 'role_required' === $reason ) {
+			if ( ! empty( $form->access_message ) ) {
+				return $form->access_message;
+			}
+
+			// An add-on narrowing the gate through `localform_is_accepting`
+			// can raise login_required for somebody already signed in, so the
+			// wording follows the visitor rather than the reason alone.
+			return ( 'role_required' === $reason || is_user_logged_in() )
+				? __( 'You do not have access to this form.', 'localform' )
+				: __( 'You need to be signed in to fill in this form.', 'localform' );
+		}
+
 		if ( ! empty( $form->closed_message ) ) {
 			return $form->closed_message;
 		}
@@ -583,6 +870,8 @@ class Form {
 			if ( 'date_range' === $type ) {
 				$clean['date_range_both_required'] = ! isset( $field['date_range_both_required'] ) || ! empty( $field['date_range_both_required'] );
 			}
+
+			$clean = Quiz::sanitize_field( $clean, $field, $type );
 
 			/**
 			 * Filters a field definition after core sanitization, before it is

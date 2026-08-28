@@ -4,6 +4,10 @@ namespace LocalForm;
 class Frontend {
 
 	public static function init(): void {
+		// Before a byte of the response is written, so nocache_headers() can
+		// still do something on a form's own page. An embedded form only gets
+		// the DONOTCACHEPAGE constant, set at render time.
+		add_action( 'template_redirect', [ self::class, 'maybe_prevent_caching' ] );
 		add_action( 'wp_enqueue_scripts', [ self::class, 'enqueue_assets' ] );
 		add_filter( 'the_content', [ self::class, 'render_form_in_page' ], 20 );
 		add_filter( 'show_admin_bar', [ self::class, 'hide_admin_bar' ] );
@@ -16,6 +20,17 @@ class Frontend {
 		}
 
 		self::enqueue_form_assets( $form );
+	}
+
+	/**
+	 * Mark a restricted form's own page as uncacheable, early enough for the
+	 * headers to matter. See prevent_caching().
+	 */
+	public static function maybe_prevent_caching(): void {
+		$form = Page::get_form_by_query();
+		if ( $form && Form::is_restricted( $form ) ) {
+			self::prevent_caching();
+		}
 	}
 
 	/**
@@ -178,9 +193,57 @@ class Frontend {
 		return (string) apply_filters( 'localform_form_html', $html, $form );
 	}
 
+	/**
+	 * Where to send someone back to after they sign in.
+	 *
+	 * The page being viewed, which is not always the form's own page - a form
+	 * embedded with the shortcode or the block should return the visitor to
+	 * the page they were reading. Query arguments are deliberately dropped
+	 * rather than reflected back into a redirect target, and the form's own
+	 * page is the fallback for a request WordPress has not resolved.
+	 *
+	 * @param object $form The form record.
+	 */
+	private static function current_url( object $form ): string {
+		global $wp;
+
+		if ( isset( $wp->request ) && '' !== (string) $wp->request ) {
+			return home_url( user_trailingslashit( (string) $wp->request ) );
+		}
+
+		return Page::form_url( $form ) ?: home_url( '/' );
+	}
+
+	/**
+	 * Keep a login-gated form off page caches.
+	 *
+	 * A full-page cache that stored the signed-out version would serve the
+	 * login prompt to people who are signed in - and, worse, one that stored
+	 * the signed-in version would hand the form to anonymous visitors. The
+	 * submit endpoint checks Form::is_accepting() again either way, so a stale
+	 * page cannot produce an accepted submission; this is about not showing
+	 * people the wrong page.
+	 */
+	private static function prevent_caching(): void {
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+
+		// Only worth attempting before the response has started; a form
+		// rendered from a shortcode is already mid-page by now, and the
+		// constant above is what page caches read at shutdown anyway.
+		if ( ! headers_sent() ) {
+			nocache_headers();
+		}
+	}
+
 	private static function build_form_html( object $form ): string {
 		$style_settings = (array) ( $form->style_settings ?? [] );
 		$theme_class    = ! empty( $form->use_theme_style ) ? 'localform-use-theme' : '';
+
+		if ( Form::is_restricted( $form ) ) {
+			self::prevent_caching();
+		}
 
 		// Covers the direct-render paths (page template, shortcode, block) that
 		// reach this method without going through enqueue_assets() first.
@@ -201,18 +264,44 @@ class Frontend {
 			<?php
 			$_event_meta = ( $form->show_event_card ?? 1 ) ? self::event_meta_items( $form ) : [];
 
-			$accepting = Form::is_accepting( $form );
+			$accepting  = Form::is_accepting( $form );
+			$_reason    = $accepting['reason'] ?? null;
+			$_no_access = in_array( $_reason, [ 'login_required', 'role_required' ], true );
+			// Only somebody who is actually signed out is offered the sign-in
+			// link. For the wrong role - or for an add-on raising
+			// login_required at somebody already signed in - it would only send
+			// them round a loop they are at the end of. What the form is about
+			// stays hidden from them either way: they may not see it.
+			$_show_login_button = $_no_access && ! is_user_logged_in();
 			if ( empty( $accepting['open'] ) ) :
 				?>
-				<div class="localform-closed-notice" role="status">
+				<div class="localform-closed-notice<?php echo $_no_access ? ' localform-login-notice' : ''; ?>" role="status">
 					<?php if ( empty( $form->use_theme_style ) && ! empty( $form->title ) ) : ?>
 						<h1 class="localform-form-title"><?php echo esc_html( $form->title ); ?></h1>
 					<?php endif; ?>
-					<?php if ( empty( $form->use_theme_style ) && ! empty( $form->description ) ) : ?>
-						<div class="localform-form-description"><?php echo wp_kses_post( wpautop( $form->description ) ); ?></div>
+					<?php
+					/*
+					 * A form nobody may see yet gets its title and nothing
+					 * else. The description and the event card are content -
+					 * dates, locations, what the form is for - and a login gate
+					 * that still published all of it to anonymous visitors
+					 * would be a gate on the submit button, not on the form.
+					 */
+					if ( ! $_no_access ) :
+						?>
+						<?php if ( empty( $form->use_theme_style ) && ! empty( $form->description ) ) : ?>
+							<div class="localform-form-description"><?php echo wp_kses_post( wpautop( $form->description ) ); ?></div>
+						<?php endif; ?>
+						<?php self::render_event_meta( $_event_meta ); ?>
 					<?php endif; ?>
-					<?php self::render_event_meta( $_event_meta ); ?>
 					<div class="localform-closed-message"><?php echo wp_kses_post( wpautop( Form::closed_message( $form, $accepting['reason'] ) ) ); ?></div>
+					<?php if ( $_show_login_button ) : ?>
+						<p class="localform-login-action">
+							<a class="localform-button" href="<?php echo esc_url( wp_login_url( self::current_url( $form ) ) ); ?>">
+								<?php esc_html_e( 'Sign in', 'localform' ); ?>
+							</a>
+						</p>
+					<?php endif; ?>
 				</div>
 				<?php
 				$_footer_text = Settings::get_footer_text();
@@ -225,6 +314,32 @@ class Frontend {
 				return ob_get_clean();
 			endif;
 			?>
+
+			<?php
+			/*
+			 * Being quietly let through is worse than being kept out: someone
+			 * who manages forms would otherwise look at a members-only form,
+			 * see it working, and have no way to tell that everybody else is
+			 * being turned away. Said plainly, and only to them - it is inside
+			 * the access_bypassed() branch, so no visitor ever sees it.
+			 */
+			if ( Form::access_bypassed( $form ) ) :
+				?>
+				<div class="localform-preview-notice" role="status">
+					<?php
+					if ( 'members' === Form::access_mode( $form ) ) {
+						esc_html_e( 'Only signed-in visitors can fill this form in. You can see it because you manage forms.', 'localform' );
+					} else {
+						$_role_names = Form::access_role_names( $form );
+						printf(
+							/* translators: %s: comma-separated list of role names, e.g. "Editor, Subscriber". */
+							esc_html__( 'Only these roles can fill this form in: %s. You can see it because you manage forms.', 'localform' ),
+							esc_html( $_role_names ? implode( ', ', $_role_names ) : __( 'none yet', 'localform' ) )
+						);
+					}
+					?>
+				</div>
+			<?php endif; ?>
 
 			<form class="localform-form" method="post" action="" novalidate data-form-id="<?php echo esc_attr( $form->id ); ?>">
 				<?php if ( empty( $form->use_theme_style ) && ( ! empty( $form->title ) || ! empty( $form->description ) ) ) : ?>

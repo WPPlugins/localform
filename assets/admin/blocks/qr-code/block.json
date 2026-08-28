@@ -1,0 +1,41 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "localform/qr-code",
+	"title": "LocalForm QR Code",
+	"category": "localform",
+	"icon": "camera",
+	"description": "A scannable QR code linking to one of your forms - for a printed flyer, a poster or a slide.",
+	"keywords": [ "qr", "code", "scan", "link", "print" ],
+	"textdomain": "localform",
+	"attributes": {
+		"formId": {
+			"type": "number",
+			"default": 0
+		},
+		"size": {
+			"type": "number",
+			"default": 180
+		},
+		"showTitle": {
+			"type": "boolean",
+			"default": false
+		}
+	},
+	"supports": {
+		"html": false,
+		"anchor": true,
+		"align": [ "left", "center", "right" ],
+		"spacing": {
+			"margin": true,
+			"padding": true
+		}
+	},
+	"example": {
+		"attributes": {
+			"formId": 0
+		}
+	},
+	"editorScript": "localform-block-qr-code",
+	"style": "localform-block-qr-code"
+}

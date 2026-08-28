@@ -16,8 +16,24 @@ global $wpdb;
 
 // Cron events are not user data, so they go regardless of the retention choice:
 // leaving them scheduled would keep firing hooks that no longer have a handler.
-foreach ( [ 'localform_cleanup_webhook_logs', 'localform_cleanup_submissions', 'localform_deliver_webhook', 'flowform_cleanup_webhook_logs', 'flowform_cleanup_submissions', 'flowform_deliver_webhook' ] as $localform_hook ) {
+foreach ( [ 'localform_cleanup_webhook_logs', 'localform_cleanup_email_logs', 'localform_cleanup_submissions', 'localform_deliver_webhook', 'flowform_cleanup_webhook_logs', 'flowform_cleanup_submissions', 'flowform_deliver_webhook' ] as $localform_hook ) {
 	wp_unschedule_hook( $localform_hook );
+}
+
+// Capabilities are not user data either: a role left carrying
+// `localform_manage_forms` after the plugin is gone is a permission nothing
+// answers for, and a role editor would show it forever.
+foreach ( wp_roles()->get_names() as $localform_role_slug => $localform_role_name ) {
+	$localform_role = get_role( $localform_role_slug );
+	if ( ! $localform_role ) {
+		continue;
+	}
+
+	foreach ( [ 'localform_manage_forms', 'localform_view_responses' ] as $localform_cap ) {
+		if ( $localform_role->has_cap( $localform_cap ) ) {
+			$localform_role->remove_cap( $localform_cap );
+		}
+	}
 }
 
 /*
@@ -43,6 +59,7 @@ $localform_tables = [
 	$wpdb->prefix . 'localform_forms',
 	$wpdb->prefix . 'localform_submissions',
 	$wpdb->prefix . 'localform_webhook_logs',
+	$wpdb->prefix . 'localform_email_logs',
 	$wpdb->prefix . 'flowform_forms',
 	$wpdb->prefix . 'flowform_submissions',
 	$wpdb->prefix . 'flowform_webhook_logs',
@@ -58,6 +75,7 @@ foreach ( $localform_tables as $localform_table ) {
 // Delete options.
 delete_option( 'localform_settings' );
 delete_option( 'localform_db_version' );
+delete_option( 'localform_role_version' );
 delete_option( 'flowform_settings' );
 delete_option( 'flowform_db_version' );
 
@@ -71,3 +89,8 @@ delete_metadata( 'user', 0, 'localform_pro_notice_dismissed', '', true );
 // Per-user flags recording that someone answered the review request.
 delete_metadata( 'user', 0, 'localform_review_notice_dismissed', '', true );
 delete_metadata( 'user', 0, 'localform_review_notice_snoozed_until', '', true );
+
+// Per-user record of which responses someone has already seen, and of the last
+// email failure they dismissed.
+delete_metadata( 'user', 0, 'localform_responses_seen', '', true );
+delete_metadata( 'user', 0, 'localform_email_failure_dismissed', '', true );

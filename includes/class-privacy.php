@@ -62,7 +62,8 @@ class Privacy {
 		$page   = max( 1, $page );
 		$offset = ( $page - 1 ) * self::PER_PAGE;
 
-		$candidates = Submission::search_all_forms( $email, self::PER_PAGE, $offset );
+		$user_id    = self::user_id_for( $email );
+		$candidates = Submission::search_all_forms( $email, self::PER_PAGE, $offset, $user_id );
 
 		$data  = [];
 		$forms = [];
@@ -71,7 +72,7 @@ class Privacy {
 			$form_id = (int) $submission->form_id;
 			$form    = $forms[ $form_id ] ?? ( $forms[ $form_id ] = Form::get( $form_id ) );
 
-			if ( ! $form || ! self::submission_belongs_to( $submission, $form, $email ) ) {
+			if ( ! $form || ! self::submission_belongs_to( $submission, $form, $email, $user_id ) ) {
 				continue;
 			}
 
@@ -127,7 +128,8 @@ class Privacy {
 	 * @return array{items_removed:bool,items_retained:bool,messages:array,done:bool}
 	 */
 	public static function erase( string $email, int $page = 1 ): array {
-		$candidates = Submission::search_all_forms( $email, self::PER_PAGE, 0 );
+		$user_id    = self::user_id_for( $email );
+		$candidates = Submission::search_all_forms( $email, self::PER_PAGE, 0, $user_id );
 
 		$removed = false;
 		$forms   = [];
@@ -136,7 +138,7 @@ class Privacy {
 			$form_id = (int) $submission->form_id;
 			$form    = $forms[ $form_id ] ?? ( $forms[ $form_id ] = Form::get( $form_id ) );
 
-			if ( ! $form || ! self::submission_belongs_to( $submission, $form, $email ) ) {
+			if ( ! $form || ! self::submission_belongs_to( $submission, $form, $email, $user_id ) ) {
 				continue;
 			}
 
@@ -156,6 +158,25 @@ class Privacy {
 	}
 
 	/**
+	 * The account a data request's address belongs to, or 0 for an address
+	 * with no account behind it - which is most of them, since a form is
+	 * usually answered by people who have never registered on the site.
+	 *
+	 * @param string $email Address the request names.
+	 */
+	private static function user_id_for( string $email ): int {
+		$email = trim( $email );
+
+		if ( '' === $email || ! is_email( $email ) ) {
+			return 0;
+		}
+
+		$user = get_user_by( 'email', $email );
+
+		return $user ? (int) $user->ID : 0;
+	}
+
+	/**
 	 * Whether a submission is really this person's.
 	 *
 	 * The lookup that found it is a substring match against the stored JSON,
@@ -164,15 +185,25 @@ class Privacy {
 	 * value is the address counts, so a third party writing it down does not
 	 * get someone else's submission exported, or erased.
 	 *
+	 * A response left while signed in is the exception: it belongs to that
+	 * account whatever the answers say, which is the only way to reach a
+	 * response to a form behind a login gate that never asked for an address.
+	 *
 	 * @param object $submission The submission record (data already decoded).
 	 * @param object $form       Its form.
 	 * @param string $email      Address the request names.
+	 * @param int    $user_id    The account that address belongs to, or 0 when
+	 *                           it belongs to no account on this site.
 	 */
-	private static function submission_belongs_to( object $submission, object $form, string $email ): bool {
+	private static function submission_belongs_to( object $submission, object $form, string $email, int $user_id = 0 ): bool {
 		$email = strtolower( trim( $email ) );
 
 		if ( '' === $email ) {
 			return false;
+		}
+
+		if ( $user_id > 0 && (int) ( $submission->user_id ?? 0 ) === $user_id ) {
+			return true;
 		}
 
 		foreach ( Export::data_fields( $form ) as $field ) {
@@ -202,6 +233,8 @@ class Privacy {
 			esc_html__( 'Suggested text for sites collecting form responses with LocalForm. Edit it to match the forms you actually run.', 'localform' ) .
 			'</p><p>' .
 			esc_html__( 'When you submit a form on this site, the answers you give are stored in this site\'s own database. They are not sent to a third-party form service. Depending on the form, this may include your name, email address, phone number, and anything else the form asks for.', 'localform' ) .
+			'</p><p>' .
+			esc_html__( 'If you are signed in to an account on this site when you submit a form, the response also records which account left it, so it can be shown alongside your answers.', 'localform' ) .
 			'</p><p>' .
 			esc_html__( 'Stored responses are visible to site administrators. You can request a copy of the responses linked to your email address, or ask for them to be deleted, using the contact details in this policy.', 'localform' ) .
 			'</p>';

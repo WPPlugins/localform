@@ -223,13 +223,7 @@ class Calendar {
 	 * The public address of the form's own page, if it still has one.
 	 */
 	private static function form_url( object $form ): string {
-		if ( empty( $form->page_id ) ) {
-			return '';
-		}
-
-		$url = get_permalink( (int) $form->page_id );
-
-		return is_string( $url ) ? $url : '';
+		return Page::form_url( $form );
 	}
 
 	/**

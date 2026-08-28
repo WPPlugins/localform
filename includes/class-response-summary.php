@@ -31,12 +31,15 @@ class Response_Summary {
 	 * Builds (or returns the cached) summary for a form.
 	 *
 	 * @param object $form The form record from Form::get().
-	 * @return array{total:int,capped:bool,fields:array<int,array<string,mixed>>}
+	 * @return array{total:int,capped:bool,quiz:array<string,mixed>|null,fields:array<int,array<string,mixed>>}
 	 */
 	public static function summarize( object $form ): array {
 		$form_id = (int) $form->id;
 		$cached  = get_transient( self::CACHE_PREFIX . $form_id );
-		if ( is_array( $cached ) && isset( $cached['capped'] ) ) {
+		// The quiz key checks the shape as well as the presence: a summary
+		// cached by a version that did not grade would otherwise be served
+		// without its quiz block until it expired on its own.
+		if ( is_array( $cached ) && isset( $cached['capped'] ) && array_key_exists( 'quiz', $cached ) ) {
 			return $cached;
 		}
 
@@ -74,7 +77,7 @@ class Response_Summary {
 	 *
 	 * @param object $form        The form record.
 	 * @param array  $submissions Decoded submission records, newest first.
-	 * @return array{total:int,capped:bool,fields:array<int,array<string,mixed>>}
+	 * @return array{total:int,capped:bool,quiz:array<string,mixed>|null,fields:array<int,array<string,mixed>>}
 	 */
 	public static function summarize_submissions( object $form, array $submissions ): array {
 		$data_fields = array_filter(
@@ -85,6 +88,8 @@ class Response_Summary {
 		$summary = [
 			'total'  => count( $submissions ),
 			'capped' => count( $submissions ) >= self::MAX_SUBMISSIONS,
+			// Null unless the form is a marked quiz; see Quiz::summarize().
+			'quiz'   => Quiz::summarize( $form, $submissions ),
 			'fields' => [],
 		];
 

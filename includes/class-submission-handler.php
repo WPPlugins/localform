@@ -135,7 +135,13 @@ class Submission_Handler {
 			wp_send_json_error( [ 'message' => __( 'This submission has already been received.', 'localform' ) ], 409 );
 		}
 
-		$submission_id = $save_submissions ? Submission::save( $form_id, $validation['data'] ) : null;
+		// Recorded whenever somebody is signed in, not only on forms that
+		// require it: on a form gated by an add-on through
+		// `localform_is_accepting` the submitter is just as worth knowing, and
+		// the responses screen only grows a column once there is one to show.
+		$submission_id = $save_submissions
+			? Submission::save( $form_id, $validation['data'], null, get_current_user_id() )
+			: null;
 
 		if ( $save_submissions && ! $submission_id ) {
 			wp_send_json_error( [ 'message' => __( 'Unable to save your submission. Please contact the site administrator.', 'localform' ) ], 500 );
@@ -153,6 +159,11 @@ class Submission_Handler {
 				'form_id'       => $form_id,
 				'form_title'    => (string) ( $form->title ?? '' ),
 				'submission_id' => $submission_id,
+				// The WordPress account that submitted, or null for an
+				// anonymous visitor. An ID only: turning it into a name or an
+				// address is what `localform_webhook_payload` is for, and is a
+				// choice about what leaves the site.
+				'user_id'       => get_current_user_id() ?: null,
 				'timestamp'     => gmdate( 'c' ),
 			'event_date'      => $form->event_date ?: null,
 			'event_time'      => $form->event_time ?: null,

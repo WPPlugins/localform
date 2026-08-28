@@ -71,6 +71,7 @@ class Submission {
 			$ids          = array_map( static fn( $row ) => (int) $row->id, $batch );
 			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $placeholders is one %d per id, built on the line above.
 			$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
 
 			foreach ( $batch as $row ) {
@@ -116,17 +117,23 @@ class Submission {
 	 *                                restoring a backup so the original
 	 *                                submission date survives. Null lets the
 	 *                                column default to the current time.
+	 * @param int         $user_id    Who submitted, or 0 for nobody signed in.
+	 *                                Kept in its own column rather than among
+	 *                                the answers, where it would collide with
+	 *                                a question named "user_id" and show up in
+	 *                                exports as one more answer.
 	 * @return int Inserted ID, or 0 on failure.
 	 */
-	public static function save( int $form_id, array $data, ?string $created_at = null ): int {
+	public static function save( int $form_id, array $data, ?string $created_at = null, int $user_id = 0 ): int {
 		global $wpdb;
 		$table = self::table();
 
 		$row     = [
 			'form_id' => $form_id,
+			'user_id' => max( 0, $user_id ),
 			'data'    => wp_json_encode( $data ),
 		];
-		$formats = [ '%d', '%s' ];
+		$formats = [ '%d', '%d', '%s' ];
 
 		if ( null !== $created_at ) {
 			$row['created_at'] = $created_at;
@@ -274,6 +281,7 @@ class Submission {
 
 		$results = $wpdb->get_results(
 			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- the placeholders are in {$where} and {$limit_sql}, built with $params in step beside them.
 				"SELECT * FROM {$table} {$where} ORDER BY {$orderby} {$order}{$limit_sql}",
 				$params
 			)
@@ -322,9 +330,12 @@ class Submission {
 
 			$params[] = $batch;
 
+			$direction = $asc ? 'ASC' : 'DESC';
+
 			$rows = $wpdb->get_results(
+				// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- the placeholders are in {$where}, built with $params by where_clauses().
 				$wpdb->prepare(
-					"SELECT * FROM {$table} {$where} ORDER BY id " . ( $asc ? 'ASC' : 'DESC' ) . ' LIMIT %d',
+					"SELECT * FROM {$table} {$where} ORDER BY id {$direction} LIMIT %d",
 					$params
 				)
 			);
@@ -351,7 +362,49 @@ class Submission {
 
 		[ $where, $params ] = self::where_clauses( $form_id, $args );
 
+		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- the placeholders are in {$where}, built with $params by where_clauses().
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} {$where}", $params ) );
+	}
+
+	/**
+	 * Whether any response to this form was left by a signed-in visitor.
+	 *
+	 * What decides whether the responses list and the exports carry a
+	 * "Submitted by" column. Asking the data rather than reading the form's
+	 * access setting means relaxing it later does not hide the
+	 * names already collected, and a form that never had a signed-in visitor
+	 * never grows an empty column.
+	 *
+	 * @param int $form_id Owning form.
+	 */
+	public static function has_attributed_responses( int $form_id ): bool {
+		global $wpdb;
+		$table = self::table();
+
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare( "SELECT 1 FROM {$table} WHERE form_id = %d AND user_id > 0 LIMIT 1", $form_id )
+		);
+	}
+
+	/**
+	 * A signed-in submitter as a name to show, or '' when the response was
+	 * anonymous or the account has since been deleted.
+	 *
+	 * @param object $submission The submission record.
+	 */
+	public static function submitter_name( object $submission ): string {
+		$user_id = (int) ( $submission->user_id ?? 0 );
+		if ( $user_id <= 0 ) {
+			return '';
+		}
+
+		$user = get_userdata( $user_id );
+		if ( ! $user ) {
+			/* translators: %d: WordPress user ID of an account that no longer exists. */
+			return sprintf( __( 'Deleted user (#%d)', 'localform' ), $user_id );
+		}
+
+		return $user->display_name ? $user->display_name : $user->user_login;
 	}
 
 	/**
@@ -360,27 +413,43 @@ class Submission {
 	 * Only the privacy exporter and eraser need this: a data request arrives
 	 * as an email address with no form attached to it.
 	 *
-	 * @param string $term   Substring to match against the stored JSON.
-	 * @param int    $limit  Maximum rows.
-	 * @param int    $offset Rows to skip.
+	 * @param string $term    Substring to match against the stored JSON.
+	 * @param int    $limit   Maximum rows.
+	 * @param int    $offset  Rows to skip.
+	 * @param int    $user_id Also match responses left by this account, whose
+	 *                        answers need not mention the address at all - a
+	 *                        form behind a login gate can ask for a name and
+	 *                        nothing else. Ored into the same query rather
+	 *                        than run as a second pass, so one offset still
+	 *                        walks the whole result and a response matching
+	 *                        both ways is returned once.
 	 * @return object[] Submissions, `data` already decoded, oldest first.
 	 */
-	public static function search_all_forms( string $term, int $limit = 50, int $offset = 0 ): array {
+	public static function search_all_forms( string $term, int $limit = 50, int $offset = 0, int $user_id = 0 ): array {
 		global $wpdb;
 		$table = self::table();
 
-		$term = trim( $term );
+		$term    = trim( $term );
+		$user_id = max( 0, $user_id );
+
 		if ( '' === $term ) {
 			return [];
 		}
 
+		$where  = 'data LIKE %s';
+		$params = [ '%' . $wpdb->esc_like( $term ) . '%' ];
+
+		if ( $user_id > 0 ) {
+			$where   .= ' OR user_id = %d';
+			$params[] = $user_id;
+		}
+
+		$params[] = max( 1, $limit );
+		$params[] = max( 0, $offset );
+
 		$results = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT * FROM {$table} WHERE data LIKE %s ORDER BY id ASC LIMIT %d OFFSET %d",
-				'%' . $wpdb->esc_like( $term ) . '%',
-				max( 1, $limit ),
-				max( 0, $offset )
-			)
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- the placeholders are in {$where}, built with $params just above.
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE ( {$where} ) ORDER BY id ASC LIMIT %d OFFSET %d", $params )
 		);
 
 		foreach ( $results as $row ) {
@@ -397,6 +466,73 @@ class Submission {
 		global $wpdb;
 		$table = self::table();
 		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+	}
+
+	/**
+	 * The newest submission id, for the whole site or for one form.
+	 *
+	 * Read markers are kept as ids rather than timestamps: `created_at`
+	 * defaults to the database server's clock while everything in PHP reads
+	 * the site's, and a badge that depends on those two agreeing is a badge
+	 * that is wrong on some hosts.
+	 */
+	public static function max_id( int $form_id = 0 ): int {
+		global $wpdb;
+		$table = self::table();
+
+		if ( $form_id ) {
+			return (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX(id) FROM {$table} WHERE form_id = %d", $form_id ) );
+		}
+
+		return (int) $wpdb->get_var( "SELECT MAX(id) FROM {$table}" );
+	}
+
+	/**
+	 * How many submissions per form are newer than the id the caller has
+	 * already seen for that form.
+	 *
+	 * One query rather than one per form: the badge is drawn on every admin
+	 * page, and a site with forty forms would otherwise pay forty counts for
+	 * it. The `id > $floor` clause is what keeps it cheap - it is a range scan
+	 * on the primary key that leaves only the submissions newer than the
+	 * oldest marker for the CASE to sort into forms.
+	 *
+	 * @param array<int, int> $thresholds Form id => last seen submission id.
+	 * @param int             $baseline   Fallback for forms with no marker.
+	 * @return array<int, int> Form id => count, only where the count is above zero.
+	 */
+	public static function count_new_by_form( array $thresholds, int $baseline ): array {
+		global $wpdb;
+		$table = self::table();
+
+		$floor = $baseline;
+		$cases = '';
+
+		foreach ( $thresholds as $form_id => $seen_id ) {
+			$cases .= $wpdb->prepare( ' WHEN %d THEN %d', (int) $form_id, (int) $seen_id );
+			$floor  = min( $floor, (int) $seen_id );
+		}
+
+		$case_sql = '' === $cases
+			? $wpdb->prepare( '%d', $baseline )
+			: 'CASE form_id' . $cases . $wpdb->prepare( ' ELSE %d END', $baseline );
+
+		// $case_sql is built entirely from prepare()d integers above.
+		$results = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT form_id, COUNT(*) AS total FROM {$table} WHERE id > %d AND id > {$case_sql} GROUP BY form_id",
+				$floor
+			)
+		);
+
+		$counts = [];
+		foreach ( (array) $results as $row ) {
+			if ( (int) $row->total > 0 ) {
+				$counts[ (int) $row->form_id ] = (int) $row->total;
+			}
+		}
+
+		return $counts;
 	}
 
 	public static function counts_by_form(): array {

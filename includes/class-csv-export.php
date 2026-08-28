@@ -39,7 +39,7 @@ class CSV_Export {
 
 		// No Content-Length: the row count isn't known until the last row is
 		// written, and the rows are streamed rather than buffered.
-		$out = fopen( 'php://output', 'w' );
+		$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- the response body, not a file on disk: WP_Filesystem cannot stream to it.
 
 		echo self::BOM; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed byte order mark, not HTML.
 
@@ -64,7 +64,7 @@ class CSV_Export {
 	public static function generate( array $headers, iterable $rows, string $delimiter = ',' ): string {
 		$delimiter = self::sanitize_delimiter( $delimiter );
 
-		$handle = fopen( 'php://temp', 'r+' );
+		$handle = fopen( 'php://temp', 'r+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- an in-memory stream, not a file on disk.
 
 		self::write_row( $handle, $headers, $delimiter );
 

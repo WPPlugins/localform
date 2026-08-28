@@ -314,6 +314,7 @@ class Backup {
 				$exported[] = [
 					'data'       => $submission->data,
 					'created_at' => $submission->created_at,
+					'user_id'    => (int) ( $submission->user_id ?? 0 ),
 				];
 			}
 
@@ -340,7 +341,14 @@ class Backup {
 
 			$created_at = Form::sanitize_datetime( (string) ( $submission['created_at'] ?? '' ) );
 
-			if ( Submission::save( $form_id, $submission['data'], $created_at ) ) {
+			// Restored as-is, including onto another site, where the ID may
+			// belong to a different account or to none at all. Nothing is
+			// granted by it - it is only ever read back as a name to show -
+			// and dropping it would lose the attribution on the far more
+			// common restore onto the same site.
+			$user_id = max( 0, (int) ( $submission['user_id'] ?? 0 ) );
+
+			if ( Submission::save( $form_id, $submission['data'], $created_at, $user_id ) ) {
 				++$restored;
 			}
 		}

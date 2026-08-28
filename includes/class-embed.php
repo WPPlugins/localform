@@ -3,15 +3,13 @@ namespace LocalForm;
 
 /**
  * Embeds a form outside its auto-generated page: the [localform] shortcode
- * and the localform/form block. Both render the same markup as the form's
- * own page and enqueue the public assets on demand.
+ * and, through LocalForm\Blocks, the localform/form block. Both render the
+ * same markup as the form's own page and enqueue the public assets on demand.
  */
 class Embed {
 
 	public static function init(): void {
 		add_shortcode( 'localform', [ self::class, 'shortcode' ] );
-		add_action( 'init', [ self::class, 'register_block' ] );
-		add_action( 'enqueue_block_editor_assets', [ self::class, 'localize_block_editor' ] );
 	}
 
 	/**
@@ -37,53 +35,13 @@ class Embed {
 		return self::render( $form );
 	}
 
-	public static function register_block(): void {
-		if ( ! function_exists( 'register_block_type' ) ) {
-			return;
-		}
-
-		wp_register_script(
-			'localform-block',
-			LOCALFORM_PLUGIN_URL . 'assets/admin/block.js',
-			[ 'wp-blocks', 'wp-element', 'wp-components', 'wp-i18n' ],
-			LOCALFORM_VERSION,
-			true
-		);
-
-		register_block_type(
-			'localform/form',
-			[
-				'api_version'     => '2',
-				'editor_script'   => 'localform-block',
-				'render_callback' => [ self::class, 'render_block' ],
-				'attributes'      => [
-					'formId' => [
-						'type'    => 'number',
-						'default' => 0,
-					],
-				],
-			]
-		);
-	}
-
-	public static function localize_block_editor(): void {
-		wp_localize_script(
-			'localform-block',
-			'localform_block',
-			[
-				'forms' => array_map(
-					fn( $form ) => [
-						'id'    => (int) $form->id,
-						'title' => $form->title,
-					],
-					Form::all( [ 'limit' => 500 ] )
-				),
-			]
-		);
-	}
-
-	public static function render_block( array $attributes ): string {
-		$form_id = (int) ( $attributes['formId'] ?? 0 );
+	/**
+	 * Render the form with this id, or '' when there is nothing to show.
+	 *
+	 * The block render callbacks come through here so an embedded form is
+	 * never rendered by a second, drifting code path.
+	 */
+	public static function render_by_id( int $form_id ): string {
 		return self::render( $form_id ? Form::get( $form_id ) : null );
 	}
 
@@ -92,15 +50,15 @@ class Embed {
 			return '';
 		}
 
-		// Draft forms stay hidden from visitors but render for admins so
-		// they can preview the embed before publishing.
+		// Draft forms stay hidden from visitors but render for anyone who
+		// could have built them, so the embed can be previewed before publishing.
 		if ( 'publish' !== $form->status ) {
-			if ( ! current_user_can( 'manage_options' ) ) {
+			if ( ! current_user_can( Capabilities::MANAGE ) ) {
 				return '';
 			}
 
 			return '<p class="localform-draft-notice">'
-				. esc_html__( 'This form is a draft - only administrators can see this preview.', 'localform' )
+				. esc_html__( 'This form is a draft - only people who can manage forms see this preview.', 'localform' )
 				. '</p>'
 				. self::render_form( $form );
 		}

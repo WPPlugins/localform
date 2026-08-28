@@ -116,6 +116,7 @@ class Database {
 		$forms_table      = $wpdb->prefix . LOCALFORM_TABLE_FORMS;
 		$submissions_table = $wpdb->prefix . LOCALFORM_TABLE_SUBMISSIONS;
 		$webhook_table    = $wpdb->prefix . LOCALFORM_TABLE_WEBHOOK_LOGS;
+		$email_log_table  = $wpdb->prefix . LOCALFORM_TABLE_EMAIL_LOGS;
 
 		$sql_forms = "CREATE TABLE {$forms_table} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -139,8 +140,13 @@ class Database {
 			max_submissions int(10) unsigned DEFAULT NULL,
 			registration_opens datetime DEFAULT NULL,
 			registration_closes datetime DEFAULT NULL,
+			accepting_responses tinyint(1) NOT NULL DEFAULT 1,
+			access varchar(20) NOT NULL DEFAULT 'public',
+			access_roles longtext,
+			access_message text,
 			closed_message text,
 			notifications longtext,
+			quiz longtext,
 			redirect_url varchar(500) DEFAULT NULL,
 			light_mode tinyint(1) DEFAULT NULL,
 			status varchar(20) NOT NULL DEFAULT 'publish',
@@ -155,10 +161,12 @@ class Database {
 		$sql_submissions = "CREATE TABLE {$submissions_table} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			form_id bigint(20) unsigned NOT NULL,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			data longtext NOT NULL,
 			created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY (id),
 			KEY form_id (form_id),
+			KEY user_id (user_id),
 			KEY created_at (created_at),
 			KEY form_created (form_id, created_at)
 		) {$charset_collate};";
@@ -187,9 +195,26 @@ class Database {
 			KEY created_at (created_at)
 		) {$charset_collate};";
 
+		$sql_email_log = "CREATE TABLE {$email_log_table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			form_id bigint(20) unsigned DEFAULT NULL,
+			submission_id bigint(20) unsigned DEFAULT NULL,
+			type varchar(20) NOT NULL DEFAULT 'admin',
+			recipient varchar(255) NOT NULL,
+			subject varchar(500) NOT NULL,
+			status varchar(20) NOT NULL DEFAULT 'sent',
+			error text DEFAULT NULL,
+			created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (id),
+			KEY form_id (form_id),
+			KEY status (status),
+			KEY created_at (created_at)
+		) {$charset_collate};";
+
 		dbDelta( $sql_forms );
 		dbDelta( $sql_submissions );
 		dbDelta( $sql_webhook );
+		dbDelta( $sql_email_log );
 
 		/*
 		 * Schema maintenance for the plugin's own tables: table names are built
@@ -229,8 +254,58 @@ class Database {
 		if ( ! in_array( 'light_mode', $existing_form_columns, true ) ) {
 			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN light_mode tinyint(1) DEFAULT NULL AFTER redirect_url" );
 		}
+		// Quiz mode's answer-key settings. NULL on every form that predates it,
+		// which Quiz::sanitize_settings() reads as "not a quiz".
+		if ( ! in_array( 'quiz', $existing_form_columns, true ) ) {
+			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN quiz longtext AFTER notifications" );
+		}
+		// The accepting-responses switch. Existing forms default to 1, which is
+		// what they were doing before the column existed.
+		if ( ! in_array( 'accepting_responses', $existing_form_columns, true ) ) {
+			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN accepting_responses tinyint(1) NOT NULL DEFAULT 1 AFTER registration_closes" );
+		}
+		// Who may fill the form in. 'public' on every existing form, which is
+		// what they were all doing before the column existed.
+		if ( ! in_array( 'access', $existing_form_columns, true ) ) {
+			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN access varchar(20) NOT NULL DEFAULT 'public' AFTER accepting_responses" );
+		}
+		if ( ! in_array( 'access_roles', $existing_form_columns, true ) ) {
+			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN access_roles longtext AFTER access" );
+		}
+		if ( ! in_array( 'access_message', $existing_form_columns, true ) ) {
+			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN access_message text AFTER access_roles" );
+		}
+
+		// `require_login` was the boolean this three-state column replaced,
+		// between two development builds and never in a release. Carry any
+		// value it holds across rather than silently reopening a form
+		// somebody had already closed, then drop it.
+		if ( in_array( 'require_login', $existing_form_columns, true ) ) {
+			$wpdb->query( "UPDATE {$forms_table} SET access = 'members' WHERE require_login = 1 AND access = 'public'" );
+			$wpdb->query( "ALTER TABLE {$forms_table} DROP COLUMN require_login" );
+		}
+
+		// Who submitted, on a form that requires signing in. 0 means nobody
+		// was signed in - which is every response collected before the column
+		// existed, and every response to a form that stayed public.
+		$existing_submission_columns = $wpdb->get_col( $wpdb->prepare(
+			"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
+			DB_NAME,
+			$submissions_table
+		) );
+		$existing_submission_columns = is_array( $existing_submission_columns ) ? array_map( 'strtolower', $existing_submission_columns ) : [];
+
+		if ( ! in_array( 'user_id', $existing_submission_columns, true ) ) {
+			$wpdb->query( "ALTER TABLE {$submissions_table} ADD COLUMN user_id bigint(20) unsigned NOT NULL DEFAULT 0 AFTER form_id" );
+			$wpdb->query( "ALTER TABLE {$submissions_table} ADD KEY user_id (user_id)" );
+		}
 
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+		// Idempotent, and reached on upgrade as well as on activation - an
+		// existing site never runs the activation hook again.
+		Email_Log::schedule_cleanup();
+		Capabilities::install();
 
 		update_option( 'localform_db_version', LOCALFORM_VERSION );
 	}

@@ -7,6 +7,25 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Admin {
 
+	/**
+	 * The public documentation, linked from the menu rather than rendered.
+	 *
+	 * A plain link and nothing else: WordPress prints the anchor, the browser
+	 * requests docs.localform.dev only once someone clicks it, and no visit to
+	 * an admin screen is reported anywhere. The same rule the Pro page keeps
+	 * about not hot-linking its screenshots - guideline 7 is about what the
+	 * plugin fetches, not about what it links to.
+	 *
+	 * No campaign parameters on the end. They are allowed, but we own both
+	 * ends of this link and the referrer already says where it came from.
+	 *
+	 * No trailing slash either, and that one is load-bearing: `add_submenu_page`
+	 * puts every slug through `plugin_basename()`, which trims slashes off both
+	 * ends. Written with one, the menu would link to an address this constant no
+	 * longer matches, and the script below would quietly stop finding it.
+	 */
+	public const DOCS_URL = 'https://docs.localform.dev';
+
 	public static function init(): void {
 		add_action( 'admin_menu', [ self::class, 'register_menus' ] );
 		add_action( 'admin_enqueue_scripts', [ self::class, 'enqueue_assets' ] );
@@ -17,13 +36,23 @@ class Admin {
 		add_action( 'admin_post_localform_export_submissions', [ self::class, 'export_submissions' ] );
 		add_action( 'admin_post_localform_export_backup', [ self::class, 'export_backup' ] );
 		add_action( 'admin_post_localform_import_backup', [ self::class, 'import_backup' ] );
+		add_action( 'admin_post_localform_toggle_accepting', [ self::class, 'toggle_accepting' ] );
+		add_action( 'admin_post_localform_send_test_email', [ self::class, 'send_test_email' ] );
+		add_action( 'admin_post_localform_dismiss_email_failure', [ self::class, 'dismiss_email_failure' ] );
+		add_action( 'admin_notices', [ self::class, 'render_email_failure_notice' ] );
+		add_action( 'admin_footer', [ self::class, 'print_docs_link_script' ] );
 	}
 
 	public static function register_menus(): void {
+		// Responses that arrived since this user last looked, drawn the way
+		// WordPress draws pending comments. The only thing in the admin that
+		// says a published form is being answered.
+		$new = Unread::total();
+
 		add_menu_page(
 			__( 'LocalForm', 'localform' ),
-			__( 'LocalForm', 'localform' ),
-			'manage_options',
+			Unread::menu_bubble( __( 'LocalForm', 'localform' ), $new ),
+			Capabilities::VIEW_RESPONSES,
 			'localform',
 			[ self::class, 'render_forms_page' ],
 			'dashicons-feedback',
@@ -34,7 +63,7 @@ class Admin {
 			'localform',
 			__( 'Forms', 'localform' ),
 			__( 'Forms', 'localform' ),
-			'manage_options',
+			Capabilities::VIEW_RESPONSES,
 			'localform',
 			[ self::class, 'render_forms_page' ]
 		);
@@ -43,7 +72,7 @@ class Admin {
 			'localform',
 			__( 'Add New Form', 'localform' ),
 			__( 'Add New', 'localform' ),
-			'manage_options',
+			Capabilities::MANAGE,
 			'localform-edit',
 			[ self::class, 'render_edit_page' ]
 		);
@@ -51,8 +80,8 @@ class Admin {
 		add_submenu_page(
 			'localform',
 			__( 'Responses', 'localform' ),
-			__( 'Responses', 'localform' ),
-			'manage_options',
+			Unread::menu_bubble( __( 'Responses', 'localform' ), $new ),
+			Capabilities::VIEW_RESPONSES,
 			'localform-submissions',
 			[ self::class, 'render_submissions_page' ]
 		);
@@ -61,10 +90,57 @@ class Admin {
 			'localform',
 			__( 'Settings', 'localform' ),
 			__( 'Settings', 'localform' ),
-			'manage_options',
+			Capabilities::MANAGE,
 			'localform-settings',
 			[ self::class, 'render_settings_page' ]
 		);
+
+		// A full URL in place of a slug: WordPress links it straight out
+		// instead of looking for a screen to render. Registered here rather
+		// than later so the Pro page, which hooks `admin_menu` at 20, keeps
+		// the bottom of the menu.
+		//
+		// `VIEW_RESPONSES` rather than `MANAGE`, so the item does not vanish
+		// for the coordinator who only reads registrations - the person most
+		// likely to need the manual.
+		add_submenu_page(
+			'localform',
+			__( 'Documentation', 'localform' ),
+			__( 'Documentation', 'localform' ) . '<span class="screen-reader-text"> ' . __( '(opens in a new tab)', 'localform' ) . '</span>',
+			Capabilities::VIEW_RESPONSES,
+			self::DOCS_URL
+		);
+	}
+
+	/**
+	 * Sends the Documentation link to a new tab.
+	 *
+	 * Core builds that anchor itself and offers no filter for its attributes,
+	 * so the `target` is set afterwards. Worth the few lines: the link leaves
+	 * WordPress altogether, and someone half-way through building a form
+	 * should not lose the screen they were on to read how a field works.
+	 *
+	 * The href is matched rather than the text, which changes with the
+	 * language, and the whole thing is skipped for anyone whose menu has no
+	 * LocalForm in it.
+	 */
+	public static function print_docs_link_script(): void {
+		if ( ! current_user_can( Capabilities::VIEW_RESPONSES ) ) {
+			return;
+		}
+		?>
+		<script>
+		( function () {
+			var url  = <?php echo wp_json_encode( self::DOCS_URL ); ?>;
+			var link = document.querySelector( '#adminmenu a[href="' + url + '"]' );
+
+			if ( link ) {
+				link.target = '_blank';
+				link.rel    = 'noopener noreferrer';
+			}
+		}() );
+		</script>
+		<?php
 	}
 
 	public static function enqueue_assets( string $hook ): void {
@@ -170,6 +246,16 @@ class Admin {
 					'rating_style_numbers' => __( 'Numbers', 'localform' ),
 					'rating_style_stars'  => __( 'Stars', 'localform' ),
 					'require_both_dates'  => __( 'Require both start and end date', 'localform' ),
+					'correct_answer'      => __( 'Correct answer', 'localform' ),
+					'answer_key'          => __( 'Answer key', 'localform' ),
+					'quiz_points'         => __( 'Points', 'localform' ),
+					'quiz_feedback'       => __( 'Explanation shown with the result (optional)', 'localform' ),
+					'quiz_accepted'       => __( 'Accepted answers, one per line', 'localform' ),
+					'quiz_hint_radio'     => __( 'Tick the option that is correct. Ticking several accepts any of them.', 'localform' ),
+					'quiz_hint_checkbox'  => __( 'Tick every option that has to be selected. An answer counts only when it matches the full set.', 'localform' ),
+					'quiz_hint_number'    => __( 'Compared as numbers, so 7 and 7.0 are the same answer. Leave empty to ask the question without marking it.', 'localform' ),
+					'quiz_hint_text'      => __( 'Compared without regard for capitals or surrounding spaces. Leave empty to ask the question without marking it.', 'localform' ),
+					'quiz_gradable_types' => array_values( array_filter( Form::allowed_field_types(), [ Quiz::class, 'is_gradable_type' ] ) ),
 					'field_types'         => array_combine(
 						Form::allowed_field_types(),
 						array_map( __NAMESPACE__ . '\\localform_admin_field_label', Form::allowed_field_types() )
@@ -261,6 +347,11 @@ class Admin {
 	public static function render_forms_page(): void {
 		$forms      = Form::all();
 		$counts     = Submission::counts_by_form();
+		$new_counts = Unread::counts();
+		// Someone who may only read responses reaches this screen too - it is
+		// how they find the form whose responses they want. They get the list
+		// and nothing that would change it.
+		$can_manage = Capabilities::can_manage();
 		$all_tags   = Form::all_tags();
 		$active_tag = isset( $_GET['tag'] ) ? sanitize_text_field( wp_unslash( $_GET['tag'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only list filter, no state change.
 
@@ -271,18 +362,25 @@ class Admin {
 		<div class="wrap localform-admin-page">
 			<?php self::render_brand_strip(); ?>
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Forms', 'localform' ); ?></h1>
-			<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add New', 'localform' ); ?></a>
-			<?php
-			/**
-			 * Fires after the "Add New" button on the Forms list, for an add-on
-			 * that offers another way of starting a form.
-			 *
-			 * @param array<int, object> $forms The forms being listed, after tag filtering.
-			 */
-			do_action( 'localform_forms_page_actions', $forms );
-			?>
+			<?php if ( $can_manage ) : ?>
+				<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add New', 'localform' ); ?></a>
+				<?php
+				/**
+				 * Fires after the "Add New" button on the Forms list, for an add-on
+				 * that offers another way of starting a form.
+				 *
+				 * Only for someone who may build forms - a viewer sees this list
+				 * to find their way to the responses, not to start anything.
+				 *
+				 * @param array<int, object> $forms The forms being listed, after tag filtering.
+				 */
+				do_action( 'localform_forms_page_actions', $forms );
+				?>
+			<?php endif; ?>
 			<hr class="wp-header-end">
-			<?php self::render_template_picker( empty( $forms ) && '' === $active_tag ); ?>
+			<?php if ( $can_manage ) : ?>
+				<?php self::render_template_picker( empty( $forms ) && '' === $active_tag ); ?>
+			<?php endif; ?>
 			<?php if ( ! empty( $all_tags ) ) : ?>
 				<form method="get" class="localform-tag-filter">
 					<input type="hidden" name="page" value="localform">
@@ -314,7 +412,10 @@ class Admin {
 					<?php foreach ( $forms as $form ) : ?>
 						<tr>
 							<td>
-								<strong><a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit&form_id=' . $form->id ) ); ?>"><?php echo esc_html( $form->title ); ?></a></strong>
+								<?php $form_link = $can_manage
+									? admin_url( 'admin.php?page=localform-edit&form_id=' . $form->id )
+									: admin_url( 'admin.php?page=localform-submissions&form_id=' . $form->id ); ?>
+								<strong><a href="<?php echo esc_url( $form_link ); ?>"><?php echo esc_html( $form->title ); ?></a></strong>
 							</td>
 							<td><?php echo esc_html( $form->slug ); ?></td>
 							<td>
@@ -326,15 +427,58 @@ class Admin {
 								<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-submissions&form_id=' . $form->id ) ); ?>">
 									<?php echo (int) ( $counts[ (int) $form->id ] ?? 0 ); ?>
 								</a>
+								<?php $new = (int) ( $new_counts[ (int) $form->id ] ?? 0 ); ?>
+								<?php if ( $new > 0 ) : ?>
+									<a class="localform-new-badge" href="<?php echo esc_url( admin_url( 'admin.php?page=localform-submissions&form_id=' . $form->id ) ); ?>">
+										<?php
+										printf(
+											/* translators: %s: number of responses that arrived since this user last looked */
+											esc_html__( '%s new', 'localform' ),
+											esc_html( number_format_i18n( $new ) )
+										);
+										?>
+									</a>
+								<?php endif; ?>
 							</td>
-							<td><span class="localform-status localform-status--<?php echo esc_attr( $form->status ); ?>"><?php echo $form->status === 'publish' ? esc_html__( 'Published', 'localform' ) : esc_html__( 'Draft', 'localform' ); ?></span></td>
 							<td>
-							<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit&form_id=' . $form->id ) ); ?>"><?php esc_html_e( 'Edit', 'localform' ); ?></a> |
-							<?php if ( $form->page_id ) : ?>
-								<a href="<?php echo esc_url( get_permalink( $form->page_id ) ); ?>" target="_blank"><?php esc_html_e( 'View', 'localform' ); ?></a> |
+								<span class="localform-status localform-status--<?php echo esc_attr( $form->status ); ?>"><?php echo $form->status === 'publish' ? esc_html__( 'Published', 'localform' ) : esc_html__( 'Draft', 'localform' ); ?></span>
+								<?php if ( ! Form::accepts_responses( $form ) ) : ?>
+									<span class="localform-status localform-status--closed"><?php esc_html_e( 'Not accepting', 'localform' ); ?></span>
+								<?php endif; ?>
+								<?php
+								// A restricted form looks exactly like a public
+								// one on this screen otherwise, which is how a
+								// form ends up quietly collecting nothing.
+								if ( Form::is_restricted( $form ) ) :
+									$_roles = Form::access_role_names( $form );
+									?>
+									<span class="localform-status localform-status--restricted" title="<?php echo esc_attr( 'roles' === Form::access_mode( $form ) && $_roles ? implode( ', ', $_roles ) : '' ); ?>">
+										<?php
+										echo 'members' === Form::access_mode( $form )
+											? esc_html__( 'Signed in only', 'localform' )
+											: esc_html__( 'Restricted', 'localform' );
+										?>
+									</span>
+								<?php endif; ?>
+							</td>
+							<td>
+							<?php if ( $can_manage ) : ?>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit&form_id=' . $form->id ) ); ?>"><?php esc_html_e( 'Edit', 'localform' ); ?></a> |
+								<?php if ( $form->page_id ) : ?>
+									<a href="<?php echo esc_url( get_permalink( $form->page_id ) ); ?>" target="_blank"><?php esc_html_e( 'View', 'localform' ); ?></a> |
+								<?php endif; ?>
+								<?php $accepting = Form::accepts_responses( $form ); ?>
+								<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_toggle_accepting&form_id=' . $form->id . '&accepting=' . ( $accepting ? 0 : 1 ) ), 'localform_toggle_accepting_' . $form->id ) ); ?>">
+									<?php echo $accepting ? esc_html__( 'Stop accepting', 'localform' ) : esc_html__( 'Start accepting', 'localform' ); ?>
+								</a> |
+								<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_copy_form&form_id=' . $form->id ), 'localform_copy_form_' . $form->id ) ); ?>"><?php esc_html_e( 'Copy', 'localform' ); ?></a> |
+								<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_delete_form&form_id=' . $form->id ), 'localform_delete_form_' . $form->id ) ); ?>" onclick="return confirm('<?php esc_attr_e( 'Are you sure?', 'localform' ); ?>');"><?php esc_html_e( 'Delete', 'localform' ); ?></a>
+							<?php else : ?>
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-submissions&form_id=' . $form->id ) ); ?>"><?php esc_html_e( 'Responses', 'localform' ); ?></a>
+								<?php if ( $form->page_id ) : ?>
+									| <a href="<?php echo esc_url( get_permalink( $form->page_id ) ); ?>" target="_blank"><?php esc_html_e( 'View', 'localform' ); ?></a>
+								<?php endif; ?>
 							<?php endif; ?>
-							<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_copy_form&form_id=' . $form->id ), 'localform_copy_form_' . $form->id ) ); ?>"><?php esc_html_e( 'Copy', 'localform' ); ?></a> |
-							<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_delete_form&form_id=' . $form->id ), 'localform_delete_form_' . $form->id ) ); ?>" onclick="return confirm('<?php esc_attr_e( 'Are you sure?', 'localform' ); ?>');"><?php esc_html_e( 'Delete', 'localform' ); ?></a>
 							</td>
 						</tr>
 					<?php endforeach; ?>
@@ -407,6 +551,11 @@ class Admin {
 		$fields            = $form ? $form->fields : ( $starter ? Templates::fields( $template ) : [] );
 		$max_submissions   = $form ? ( $form->max_submissions ?? '' ) : '';
 		$closed_message    = $form ? ( $form->closed_message ?? '' ) : '';
+		$accepting_responses = $form ? Form::accepts_responses( $form ) : true;
+		$access              = $form ? Form::access_mode( $form ) : 'public';
+		$access_roles        = $form ? Form::access_roles( $form ) : [];
+		$access_message      = $form ? ( $form->access_message ?? '' ) : '';
+		$access_roles_missing = $form ? Form::missing_access_roles( $form ) : [];
 		// datetime-local inputs expect "Y-m-d\TH:i".
 		$registration_opens  = $form && ! empty( $form->registration_opens ) ? str_replace( ' ', 'T', substr( $form->registration_opens, 0, 16 ) ) : '';
 		$registration_closes = $form && ! empty( $form->registration_closes ) ? str_replace( ' ', 'T', substr( $form->registration_closes, 0, 16 ) ) : '';
@@ -415,6 +564,13 @@ class Admin {
 		// Light mode hides the delivery details; a form without its own choice
 		// follows the site-wide default.
 		$light_mode    = Form::is_light_mode( $form );
+		// A form that was never a quiz starts from the defaults rather than
+		// from every switch off; see Quiz::sanitize_settings(). A starter
+		// template may say it is a quiz, and only has to name what it differs
+		// on - the union with the defaults fills in the rest.
+		$quiz          = $form
+			? Quiz::settings( $form )
+			: Quiz::sanitize_settings( (array) ( $starter['quiz'] ?? [] ) + Quiz::default_settings() );
 
 		if ( $form && $form->page_id ) {
 			$page_url = get_permalink( $form->page_id );
@@ -433,7 +589,7 @@ class Admin {
 		}
 		$slug_prefix_url = home_url( '/' . $slug_prefix );
 		?>
-		<div class="wrap localform-edit-page">
+		<div class="wrap localform-edit-page<?php echo ! empty( $quiz['enabled'] ) ? ' is-quiz-mode' : ''; ?>">
 			<?php if ( isset( $_GET['saved'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice for an already-verified save. ?>
 				<div class="notice notice-success is-dismissible">
 					<p><?php esc_html_e( 'Form saved.', 'localform' ); ?></p>
@@ -772,9 +928,72 @@ class Admin {
 
 						<?php self::render_settings_section_event( $form ); ?>
 
+						<div class="localform-settings-card" id="localform-section-form-access">
+						<h3><?php esc_html_e( 'Access', 'localform' ); ?></h3>
+						<div class="localform-form-settings">
+							<fieldset class="localform-access-modes">
+								<legend><?php esc_html_e( 'Who can fill in this form', 'localform' ); ?></legend>
+								<?php foreach ( self::access_mode_choices() as $mode => $choice ) : ?>
+									<label class="localform-access-mode" for="localform_access_<?php echo esc_attr( $mode ); ?>">
+										<input type="radio" id="localform_access_<?php echo esc_attr( $mode ); ?>" name="access" value="<?php echo esc_attr( $mode ); ?>" <?php checked( $access, $mode ); ?>>
+										<span class="localform-access-mode-label"><?php echo esc_html( $choice['label'] ); ?></span>
+										<span class="description"><?php echo esc_html( $choice['description'] ); ?></span>
+									</label>
+								<?php endforeach; ?>
+							</fieldset>
+
+							<div class="localform-access-roles" data-shown-when="roles">
+								<?php // Always posted, so clearing every box is stored as the choice it is. ?>
+								<input type="hidden" name="access_roles_submitted" value="1">
+								<?php $_assignable = Capabilities::assignable_roles(); ?>
+								<?php if ( $_assignable ) : ?>
+									<ul class="localform-access-role-list">
+										<?php foreach ( $_assignable as $slug => $name ) : ?>
+											<li>
+												<label for="localform_access_role_<?php echo esc_attr( $slug ); ?>">
+													<input type="checkbox" id="localform_access_role_<?php echo esc_attr( $slug ); ?>" name="access_roles[]" value="<?php echo esc_attr( $slug ); ?>" <?php checked( in_array( $slug, $access_roles, true ) ); ?>>
+													<?php echo esc_html( $name ); ?>
+												</label>
+											</li>
+										<?php endforeach; ?>
+									</ul>
+								<?php endif; ?>
+								<span class="description"><?php esc_html_e( 'Administrators can always fill in any form, whatever is ticked here - so a restricted form can still be previewed without a test account. Tick nothing and any signed-in user can answer.', 'localform' ); ?></span>
+								<?php if ( $access_roles_missing ) : ?>
+									<div class="notice notice-warning inline localform-access-role-warning">
+										<p>
+											<?php
+											printf(
+												/* translators: %s: comma-separated list of role slugs that no longer exist. */
+												esc_html__( 'This form is limited to a role that no longer exists on this site: %s. Until it comes back, or you tick another role, nobody can fill this form in.', 'localform' ),
+												'<code>' . esc_html( implode( '</code>, <code>', $access_roles_missing ) ) . '</code>'
+											);
+											?>
+										</p>
+									</div>
+								<?php endif; ?>
+							</div>
+
+							<p class="localform-access-message" data-shown-when="members roles">
+								<label for="localform_access_message"><?php esc_html_e( 'Message for people who cannot fill it in', 'localform' ); ?></label>
+								<textarea name="access_message" id="localform_access_message" data-richtext="1" rows="2" placeholder="<?php esc_attr_e( 'Shown instead of the form to someone who is not allowed to fill it in.', 'localform' ); ?>"><?php echo esc_textarea( $access_message ); ?></textarea>
+								<span class="description"><?php esc_html_e( 'Leave empty for the default. Someone who is simply not signed in also gets a Sign in button; someone signed in with the wrong role does not, since it would only bring them back here.', 'localform' ); ?></span>
+							</p>
+						</div>
+						</div>
+
 						<div class="localform-settings-card" id="localform-section-limits">
 						<h3><?php esc_html_e( 'Registration Limits', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
+							<p>
+								<?php // Always posted, so unticking it is stored as the choice it is. ?>
+								<input type="hidden" name="accepting_responses" value="0">
+								<label class="localform-toggle" for="localform_accepting_responses">
+									<input type="checkbox" class="localform-switch-input" id="localform_accepting_responses" name="accepting_responses" value="1" <?php checked( $accepting_responses ); ?>>
+									<?php esc_html_e( 'Accepting responses', 'localform' ); ?>
+								</label>
+								<span class="description"><?php esc_html_e( 'Off shows the closed message instead of the form, whatever the dates below say. Responses already collected are untouched.', 'localform' ); ?></span>
+							</p>
 							<p>
 								<label for="localform_max_submissions"><?php esc_html_e( 'Maximum registrations', 'localform' ); ?></label>
 								<input type="number" name="max_submissions" id="localform_max_submissions" value="<?php echo esc_attr( $max_submissions ); ?>" min="1" step="1">
@@ -794,6 +1013,51 @@ class Admin {
 								<textarea name="closed_message" id="localform_closed_message" data-richtext="1" rows="2" placeholder="<?php esc_attr_e( 'Shown instead of the form when registration is closed or full.', 'localform' ); ?>"><?php echo esc_textarea( $closed_message ); ?></textarea>
 								<span class="description"><?php esc_html_e( 'Leave empty to use the default messages.', 'localform' ); ?></span>
 							</p>
+						</div>
+						</div>
+
+						<div class="localform-settings-card" id="localform-section-quiz">
+						<h3><?php esc_html_e( 'Quiz', 'localform' ); ?></h3>
+						<div class="localform-form-settings">
+							<?php // Always posted, so unticking every switch below is stored as the choice it is rather than read as "never configured". ?>
+							<input type="hidden" name="quiz[configured]" value="1">
+							<p>
+								<label class="localform-toggle" for="localform_quiz_enabled">
+									<input type="checkbox" class="localform-switch-input" id="localform_quiz_enabled" name="quiz[enabled]" value="1" <?php checked( ! empty( $quiz['enabled'] ) ); ?>>
+									<?php esc_html_e( 'Grade this form as a quiz', 'localform' ); ?>
+								</label>
+								<span class="description"><?php esc_html_e( 'Adds an answer key to every multiple choice, dropdown, checkbox, short text and number question. Questions you leave without one are asked but not marked.', 'localform' ); ?></span>
+							</p>
+							<div class="localform-quiz-settings">
+								<p>
+									<label for="localform_quiz_pass_mark"><?php esc_html_e( 'Pass mark', 'localform' ); ?></label>
+									<input type="number" name="quiz[pass_mark]" id="localform_quiz_pass_mark" value="<?php echo esc_attr( (string) ( $quiz['pass_mark'] ?: '' ) ); ?>" min="0" max="100" step="1" class="small-text">
+									<span class="description"><?php esc_html_e( 'Percentage needed to pass. Leave empty to report a score without passing or failing anyone.', 'localform' ); ?></span>
+								</p>
+								<p>
+									<label class="localform-toggle" for="localform_quiz_show_score">
+										<input type="checkbox" class="localform-switch-input" id="localform_quiz_show_score" name="quiz[show_score]" value="1" <?php checked( ! empty( $quiz['show_score'] ) ); ?>>
+										<?php esc_html_e( 'Show the score after submitting', 'localform' ); ?>
+									</label>
+								</p>
+								<p>
+									<label class="localform-toggle" for="localform_quiz_show_answers">
+										<input type="checkbox" class="localform-switch-input" id="localform_quiz_show_answers" name="quiz[show_answers]" value="1" <?php checked( ! empty( $quiz['show_answers'] ) ); ?>>
+										<?php esc_html_e( 'Show which answers were right, and why', 'localform' ); ?>
+									</label>
+									<span class="description"><?php esc_html_e( 'Lists every marked question with the answer given, the correct one, and the explanation you wrote for it. Switch it off for a test people may retake.', 'localform' ); ?></span>
+								</p>
+								<p>
+									<label class="localform-toggle" for="localform_quiz_email_score">
+										<input type="checkbox" class="localform-switch-input" id="localform_quiz_email_score" name="quiz[email_score]" value="1" <?php checked( ! empty( $quiz['email_score'] ) ); ?>>
+										<?php esc_html_e( 'Include the score in the confirmation email', 'localform' ); ?>
+									</label>
+									<span class="description"><?php esc_html_e( 'Only sent when the confirmation email below is switched on. Gives the person a record of their result.', 'localform' ); ?></span>
+								</p>
+								<p class="description">
+									<?php esc_html_e( 'Scores are worked out from the answer key each time they are read, never stored. Correcting a key re-marks the responses you already have.', 'localform' ); ?>
+								</p>
+							</div>
 						</div>
 						</div>
 
@@ -940,6 +1204,9 @@ class Admin {
 				'rating_max'  => 5,
 				'rating_style' => 'numbers',
 				'date_range_both_required' => true,
+				'quiz_answers'  => [],
+				'quiz_points'   => 1,
+				'quiz_feedback' => '',
 			]
 		);
 
@@ -948,6 +1215,12 @@ class Admin {
 		$is_image_block = 'image_block' === $field['type'];
 		$is_section     = 'section' === $field['type'];
 		$is_static      = in_array( $field['type'], Form::static_field_types(), true );
+		$is_gradable    = Quiz::is_gradable_type( (string) $field['type'] );
+		// The answer key of a choice question lives on its option rows; a
+		// free-text one is typed out. Both are rendered whatever quiz mode is
+		// set to, and hidden with CSS while it is off - so saving a form that
+		// is not currently a quiz never wipes the key it was given.
+		$quiz_answers   = array_map( 'strval', (array) $field['quiz_answers'] );
 
 		ob_start();
 		?>
@@ -1045,9 +1318,15 @@ class Admin {
 						<div class="localform-field-options">
 							<label><?php esc_html_e( 'Options', 'localform' ); ?></label>
 							<div class="localform-options-list">
-								<?php foreach ( $field['options'] as $option ) : ?>
+								<?php foreach ( array_values( (array) $field['options'] ) as $option_index => $option ) : ?>
 									<div class="localform-option-row">
 										<input type="text" name="fields[<?php echo esc_attr( $field['id'] ); ?>][options][]" value="<?php echo esc_attr( $option ); ?>" placeholder="<?php esc_attr_e( 'Option', 'localform' ); ?>">
+										<?php // Posted by index, not by text: an option can be renamed in the same save that marks it correct. ?>
+										<label class="localform-option-correct" title="<?php esc_attr_e( 'Correct answer', 'localform' ); ?>">
+											<input type="checkbox" name="fields[<?php echo esc_attr( $field['id'] ); ?>][quiz_correct][]" value="<?php echo esc_attr( (string) $option_index ); ?>" <?php checked( in_array( (string) $option, $quiz_answers, true ) ); ?>>
+											<span class="dashicons dashicons-yes"></span>
+											<span class="screen-reader-text"><?php esc_html_e( 'Correct answer', 'localform' ); ?></span>
+										</label>
 										<button type="button" class="localform-remove-option"><span class="dashicons dashicons-no-alt"></span></button>
 									</div>
 								<?php endforeach; ?>
@@ -1090,6 +1369,10 @@ class Admin {
 							</label>
 						</div>
 					<?php endif; ?>
+
+					<?php if ( $is_gradable ) : ?>
+						<?php self::render_admin_field_quiz( $field, $quiz_answers ); ?>
+					<?php endif; ?>
 				</div>
 
 				<div class="localform-field-footer">
@@ -1102,6 +1385,60 @@ class Admin {
 		</div>
 		<?php
 		echo ob_get_clean(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- buffered markup above is built entirely from esc_*()'d values.
+	}
+
+	/**
+	 * The answer key of one gradable question.
+	 *
+	 * Only ever rendered for a type `Quiz::is_gradable_type()` accepts, and
+	 * shown or hidden by the builder's own quiz-mode class rather than by
+	 * being left out - a form saved while quiz mode is off must keep the key
+	 * it was given, the way the delivery details survive light mode.
+	 *
+	 * A choice question is marked on its option rows, so all that is left
+	 * here is what the question is worth and what to say about it afterwards.
+	 *
+	 * @param array    $field        The field definition, already defaulted.
+	 * @param string[] $quiz_answers The stored answer key.
+	 */
+	public static function render_admin_field_quiz( array $field, array $quiz_answers ): void {
+		$is_choice = in_array( $field['type'], [ 'radio', 'dropdown', 'checkbox' ], true );
+		?>
+		<div class="localform-field-row localform-field-row--quiz">
+			<label><?php esc_html_e( 'Answer key', 'localform' ); ?></label>
+
+			<?php if ( $is_choice ) : ?>
+				<p class="description">
+					<?php
+					echo esc_html(
+						'checkbox' === $field['type']
+							? __( 'Tick every option that has to be selected. An answer counts only when it matches the full set.', 'localform' )
+							: __( 'Tick the option that is correct. Ticking several accepts any of them.', 'localform' )
+					);
+					?>
+				</p>
+			<?php else : ?>
+				<textarea name="fields[<?php echo esc_attr( $field['id'] ); ?>][quiz_answers_text]" rows="2" placeholder="<?php esc_attr_e( 'Accepted answers, one per line', 'localform' ); ?>"><?php echo esc_textarea( implode( "\n", $quiz_answers ) ); ?></textarea>
+				<p class="description">
+					<?php
+					echo esc_html(
+						'number' === $field['type']
+							? __( 'Compared as numbers, so 7 and 7.0 are the same answer. Leave empty to ask the question without marking it.', 'localform' )
+							: __( 'Compared without regard for capitals or surrounding spaces. Leave empty to ask the question without marking it.', 'localform' )
+					);
+					?>
+				</p>
+			<?php endif; ?>
+
+			<div class="localform-quiz-field-meta">
+				<label class="localform-quiz-points">
+					<span><?php esc_html_e( 'Points', 'localform' ); ?></span>
+					<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][quiz_points]" value="<?php echo esc_attr( (string) ( $field['quiz_points'] ?? 1 ) ); ?>" min="0" max="1000" step="0.5">
+				</label>
+				<input type="text" class="localform-quiz-feedback" name="fields[<?php echo esc_attr( $field['id'] ); ?>][quiz_feedback]" value="<?php echo esc_attr( (string) ( $field['quiz_feedback'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Explanation shown with the result (optional)', 'localform' ); ?>">
+			</div>
+		</div>
+		<?php
 	}
 
 	public static function render_submissions_page(): void {
@@ -1176,6 +1513,11 @@ class Admin {
 		 * @param array                 $submissions The submissions on screen.
 		 */
 		$extra_columns = $form ? (array) apply_filters( 'localform_submission_columns', [], $form, $submissions ) : [];
+
+		// Only once there is somebody to name: a public form never grows an
+		// empty column, and a form whose login gate was switched off later
+		// keeps showing who left the responses it already has.
+		$show_submitter = $form && Submission::has_attributed_responses( (int) $form->id );
 		?>
 		<div class="wrap localform-admin-page">
 			<?php self::render_brand_strip(); ?>
@@ -1260,6 +1602,9 @@ class Admin {
 								<?php foreach ( $extra_columns as $extra_label ) : ?>
 									<th><?php echo esc_html( $extra_label ); ?></th>
 								<?php endforeach; ?>
+								<?php if ( $show_submitter ) : ?>
+									<th><?php esc_html_e( 'Submitted by', 'localform' ); ?></th>
+								<?php endif; ?>
 								<th><?php esc_html_e( 'Date', 'localform' ); ?></th>
 								<th><?php esc_html_e( 'Actions', 'localform' ); ?></th>
 							</tr>
@@ -1299,17 +1644,29 @@ class Admin {
 										?>
 									</td>
 								<?php endforeach; ?>
+								<?php if ( $show_submitter ) : ?>
+									<td>
+										<?php
+										$_submitter = Submission::submitter_name( $submission );
+										echo $_submitter
+											? esc_html( $_submitter )
+											: '<span aria-hidden="true">&mdash;</span><span class="screen-reader-text">' . esc_html__( 'Not signed in', 'localform' ) . '</span>';
+										?>
+									</td>
+								<?php endif; ?>
 								<td><?php echo esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $submission->created_at ) ); ?></td>
 								<td>
 									<a href="<?php echo esc_url( Submission_Print::url( (int) $submission->id ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Print', 'localform' ); ?></a>
-									|
-									<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_delete_submission&submission_id=' . $submission->id . '&form_id=' . $form_id ), 'localform_delete_submission_' . $submission->id ) ); ?>" onclick="return confirm('<?php esc_attr_e( 'Delete this submission?', 'localform' ); ?>');"><?php esc_html_e( 'Delete', 'localform' ); ?></a>
+									<?php if ( Capabilities::can_manage() ) : ?>
+										|
+										<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_delete_submission&submission_id=' . $submission->id . '&form_id=' . $form_id ), 'localform_delete_submission_' . $submission->id ) ); ?>" onclick="return confirm('<?php esc_attr_e( 'Delete this submission?', 'localform' ); ?>');"><?php esc_html_e( 'Delete', 'localform' ); ?></a>
+									<?php endif; ?>
 								</td>
 							</tr>
 						<?php endforeach; ?>
 						<?php if ( ! $submissions ) : ?>
 							<tr>
-								<td colspan="<?php echo esc_attr( (string) ( count( $data_fields ) + count( $extra_columns ) + 3 ) ); ?>">
+								<td colspan="<?php echo esc_attr( (string) ( count( $data_fields ) + count( $extra_columns ) + ( $show_submitter ? 4 : 3 ) ) ); ?>">
 									<?php
 									echo esc_html(
 										self::has_submission_filters( $filters )
@@ -1351,6 +1708,30 @@ class Admin {
 			'search'    => isset( $_GET['s'] ) ? trim( sanitize_text_field( wp_unslash( $_GET['s'] ) ) ) : '',
 		];
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * The Access card's three choices, in the order they are offered - from
+	 * open to narrow, so the list reads as a scale rather than a set of
+	 * unrelated options.
+	 *
+	 * @return array<string, array{label: string, description: string}>
+	 */
+	private static function access_mode_choices(): array {
+		return [
+			'public'  => [
+				'label'       => __( 'Anyone with the link', 'localform' ),
+				'description' => __( 'No sign-in needed. How every form works unless you change it.', 'localform' ),
+			],
+			'members' => [
+				'label'       => __( 'Anyone signed in to this site', 'localform' ),
+				'description' => __( 'Any account, whatever its role. Everyone else gets a sign-in link instead of the form.', 'localform' ),
+			],
+			'roles'   => [
+				'label'       => __( 'Only these roles', 'localform' ),
+				'description' => __( 'Someone signed in with another role is told they do not have access.', 'localform' ),
+			],
+		];
 	}
 
 	/**
@@ -1417,6 +1798,115 @@ class Admin {
 	 *
 	 * @param object $form The form record.
 	 */
+	/**
+	 * How a quiz's responses did, at the top of the Responses summary.
+	 *
+	 * Two questions, in the order they get asked: how did the group do, and
+	 * which question was it that everybody got wrong. The second is why the
+	 * per-question table is here at all - a list of averages would answer the
+	 * first and stop.
+	 *
+	 * @param array $quiz A result from `Quiz::summarize()`.
+	 */
+	private static function render_quiz_summary( array $quiz ): void {
+		?>
+		<div class="localform-summary-card is-quiz">
+			<h3 class="localform-summary-question"><?php esc_html_e( 'Quiz results', 'localform' ); ?></h3>
+			<p class="localform-summary-answered">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %s: number of graded responses. */
+						_n( '%s graded response', '%s graded responses', (int) $quiz['graded'], 'localform' ),
+						number_format_i18n( $quiz['graded'] )
+					)
+				);
+				?>
+			</p>
+
+			<div class="localform-summary-stats">
+				<div class="localform-summary-stat">
+					<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $quiz['average'], 1 ) ); ?>%</span>
+					<span class="localform-summary-stat-label"><?php esc_html_e( 'Average score', 'localform' ); ?></span>
+				</div>
+				<div class="localform-summary-stat">
+					<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $quiz['lowest'], 1 ) ); ?>%</span>
+					<span class="localform-summary-stat-label"><?php esc_html_e( 'Lowest', 'localform' ); ?></span>
+				</div>
+				<div class="localform-summary-stat">
+					<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $quiz['highest'], 1 ) ); ?>%</span>
+					<span class="localform-summary-stat-label"><?php esc_html_e( 'Highest', 'localform' ); ?></span>
+				</div>
+				<?php if ( $quiz['pass_mark'] > 0 ) : ?>
+					<div class="localform-summary-stat">
+						<span class="localform-summary-stat-value">
+							<?php
+							echo esc_html(
+								sprintf(
+									/* translators: 1: number who passed, 2: number graded. */
+									__( '%1$s of %2$s', 'localform' ),
+									number_format_i18n( $quiz['passed'] ),
+									number_format_i18n( $quiz['graded'] )
+								)
+							);
+							?>
+						</span>
+						<span class="localform-summary-stat-label">
+							<?php
+							echo esc_html(
+								sprintf(
+									/* translators: %s: the pass mark as a percentage. */
+									__( 'Passed (%s%% needed)', 'localform' ),
+									number_format_i18n( $quiz['pass_mark'] )
+								)
+							);
+							?>
+						</span>
+					</div>
+				<?php endif; ?>
+			</div>
+
+			<?php if ( ! empty( $quiz['questions'] ) ) : ?>
+				<table class="localform-quiz-question-table">
+					<thead>
+						<tr>
+							<th><?php esc_html_e( 'Question', 'localform' ); ?></th>
+							<th><?php esc_html_e( 'Correct', 'localform' ); ?></th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php foreach ( $quiz['questions'] as $question ) : ?>
+							<?php
+							$rate = $quiz['graded'] > 0 ? round( 100 * $question['correct'] / $quiz['graded'] ) : 0;
+							// Under half right is the mark of a question worth
+							// rereading - either the group missed it or it was
+							// asked badly, and both are worth being shown.
+							$weak = $rate < 50;
+							?>
+							<tr class="<?php echo $weak ? 'is-weak' : ''; ?>">
+								<td><?php echo esc_html( $question['label'] ); ?></td>
+								<td>
+									<?php
+									echo esc_html(
+										sprintf(
+											/* translators: 1: number who answered correctly, 2: number graded, 3: percentage. */
+											__( '%1$s of %2$s (%3$s%%)', 'localform' ),
+											number_format_i18n( $question['correct'] ),
+											number_format_i18n( $quiz['graded'] ),
+											number_format_i18n( $rate )
+										)
+									);
+									?>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
 	private static function render_response_summary( object $form ): void {
 		$summary = Response_Summary::summarize( $form );
 
@@ -1461,6 +1951,10 @@ class Admin {
 						?>
 					</p>
 				</div>
+			<?php endif; ?>
+
+			<?php if ( ! empty( $summary['quiz'] ) ) : ?>
+				<?php self::render_quiz_summary( $summary['quiz'] ); ?>
 			<?php endif; ?>
 
 			<?php foreach ( $summary['fields'] as $field ) : ?>
@@ -1655,7 +2149,7 @@ class Admin {
 	}
 
 	public static function render_settings_page(): void {
-		$section = isset( $_GET['section'] ) ? sanitize_key( wp_unslash( $_GET['section'] ) ) : 'webhooks'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$section = isset( $_GET['section'] ) ? sanitize_key( wp_unslash( $_GET['section'] ) ) : 'general'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 		/**
 		 * Filters the sections shown on the LocalForm Settings page.
@@ -1799,6 +2293,64 @@ class Admin {
 				</div>
 			</div>
 
+			<div class="localform-settings-card" id="localform-section-access">
+				<h3><?php esc_html_e( 'Access', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<p class="description">
+						<?php esc_html_e( 'Administrators can always do both. Give another role the responses on their own, so the person who reads the registrations does not need an administrator account to do it.', 'localform' ); ?>
+					</p>
+					<?php
+					$role_caps  = Capabilities::role_settings();
+					$cap_labels = Capabilities::labels();
+					?>
+					<table class="localform-settings-table localform-role-caps">
+						<thead>
+							<tr>
+								<th><?php esc_html_e( 'Role', 'localform' ); ?></th>
+								<?php foreach ( $cap_labels as $cap => $label ) : ?>
+									<th><?php echo esc_html( $label ); ?></th>
+								<?php endforeach; ?>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td><strong><?php echo esc_html( translate_user_role( 'Administrator' ) ); ?></strong></td>
+								<?php foreach ( $cap_labels as $cap => $label ) : ?>
+									<td>
+										<input type="checkbox" checked disabled>
+										<span class="screen-reader-text"><?php echo esc_html( $label ); ?></span>
+									</td>
+								<?php endforeach; ?>
+							</tr>
+							<?php foreach ( Capabilities::assignable_roles() as $slug => $name ) : ?>
+								<tr>
+									<td><?php echo esc_html( $name ); ?></td>
+									<?php foreach ( $cap_labels as $cap => $label ) : ?>
+										<?php $id = 'localform_role_' . $slug . '_' . $cap; ?>
+										<td>
+											<input type="checkbox" id="<?php echo esc_attr( $id ); ?>" name="localform_settings[role_caps][<?php echo esc_attr( $slug ); ?>][<?php echo esc_attr( $cap ); ?>]" value="1" <?php checked( in_array( $cap, $role_caps[ $slug ] ?? [], true ) ); ?>>
+											<label for="<?php echo esc_attr( $id ); ?>" class="screen-reader-text">
+												<?php
+												printf(
+													/* translators: 1: capability name, 2: role name */
+													esc_html__( '%1$s for %2$s', 'localform' ),
+													esc_html( $label ),
+													esc_html( $name )
+												);
+												?>
+											</label>
+										</td>
+									<?php endforeach; ?>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+					<p class="description">
+						<?php esc_html_e( 'Managing forms includes viewing responses. A role plugin such as Members or User Role Editor sees these two permissions as well, and either screen can grant them.', 'localform' ); ?>
+					</p>
+				</div>
+			</div>
+
 			<div class="localform-settings-card" id="localform-section-review-request">
 				<h3><?php esc_html_e( 'Feedback', 'localform' ); ?></h3>
 				<div class="localform-form-settings">
@@ -1824,6 +2376,30 @@ class Admin {
 	 */
 	public static function render_settings_section_email(): void {
 		$settings = Settings::get_settings();
+		$base_url = admin_url( 'admin.php?page=localform-settings&section=email' );
+
+		$sub = isset( $_GET['sub'] ) ? sanitize_key( wp_unslash( $_GET['sub'] ) ) : 'config'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! in_array( $sub, [ 'config', 'log' ], true ) ) {
+			$sub = 'config';
+		}
+		?>
+		<nav class="localform-settings-sub-nav" aria-label="<?php esc_attr_e( 'Email sub-sections', 'localform' ); ?>">
+			<a href="<?php echo esc_url( $base_url . '&sub=config' ); ?>"
+			   class="localform-settings-sub-nav-item<?php echo 'config' === $sub ? ' is-active' : ''; ?>">
+				<?php esc_html_e( 'Configuration', 'localform' ); ?>
+			</a>
+			<a href="<?php echo esc_url( $base_url . '&sub=log' ); ?>"
+			   class="localform-settings-sub-nav-item<?php echo 'log' === $sub ? ' is-active' : ''; ?>">
+				<?php esc_html_e( 'Delivery log', 'localform' ); ?>
+			</a>
+		</nav>
+		<?php
+		if ( 'log' === $sub ) {
+			self::render_settings_section_email_log();
+			return;
+		}
+
+		self::render_test_email_notice();
 		?>
 		<form method="post" action="options.php">
 			<?php settings_fields( 'localform_settings' ); ?>
@@ -1867,6 +2443,187 @@ class Admin {
 
 			<?php submit_button(); ?>
 		</form>
+
+		<?php self::render_test_email_card(); ?>
+		<?php
+	}
+
+	/**
+	 * The result of the last test send, shown once on return from it.
+	 */
+	private static function render_test_email_notice(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only display of the result of an already-verified request.
+		$result = isset( $_GET['localform_test_email'] ) ? sanitize_key( wp_unslash( $_GET['localform_test_email'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( 'sent' === $result ) {
+			?>
+			<div class="notice notice-success">
+				<p><?php esc_html_e( 'The test email was handed to the mailer. If it does not arrive, the problem is between this site and the inbox - check spam, then the delivery log below.', 'localform' ); ?></p>
+			</div>
+			<?php
+		} elseif ( 'failed' === $result ) {
+			?>
+			<div class="notice notice-error">
+				<p><?php esc_html_e( 'The test email could not be sent. The delivery log has what the mailer said.', 'localform' ); ?></p>
+			</div>
+			<?php
+		}
+	}
+
+	/**
+	 * The "does mail leave this site at all?" button.
+	 *
+	 * Its own form rather than a control inside the settings form: it posts to
+	 * admin-post.php and sends a message, which is not something to do by
+	 * saving a settings screen.
+	 */
+	private static function render_test_email_card(): void {
+		$current = wp_get_current_user();
+		?>
+		<div class="localform-settings-card" id="localform-section-email-test">
+			<h3><?php esc_html_e( 'Test Delivery', 'localform' ); ?></h3>
+			<div class="localform-form-settings">
+				<p class="description"><?php esc_html_e( 'Sends one message from this site, using the sender settings above, and records the result in the delivery log. Nothing else is changed.', 'localform' ); ?></p>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<?php wp_nonce_field( 'localform_send_test_email' ); ?>
+					<input type="hidden" name="action" value="localform_send_test_email">
+					<p>
+						<label for="localform_test_email"><?php esc_html_e( 'Send a test email to', 'localform' ); ?></label>
+						<input type="email" id="localform_test_email" name="test_email" value="<?php echo esc_attr( $current->user_email ); ?>" class="regular-text">
+					</p>
+					<?php submit_button( __( 'Send test email', 'localform' ), 'secondary', 'submit', false ); ?>
+				</form>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Renders the email delivery log.
+	 *
+	 * Deliberately the same shape as the webhook log next door: the question
+	 * ("did this actually go out, and what did the other end say?") is the
+	 * same one, and answering it in two different layouts would be the only
+	 * difference worth noticing.
+	 */
+	public static function render_settings_section_email_log(): void {
+		$base_url = admin_url( 'admin.php?page=localform-settings&section=email&sub=log' );
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list filters, no state change.
+		$form_id = isset( $_GET['form_id'] ) ? (int) $_GET['form_id'] : 0;
+		$status  = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
+		$paged   = isset( $_GET['paged'] ) ? max( 1, (int) $_GET['paged'] ) : 1;
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		if ( ! in_array( $status, [ 'sent', 'failed' ], true ) ) {
+			$status = '';
+		}
+
+		$per_page = 25;
+		$forms    = Form::all();
+		$titles   = [];
+		foreach ( $forms as $f ) {
+			$titles[ (int) $f->id ] = $f->title;
+		}
+
+		$args = [ 'form_id' => $form_id, 'status' => $status ];
+
+		$total       = Email_Log::count_logs( $args );
+		$total_pages = (int) ceil( $total / $per_page );
+		$paged       = min( $paged, max( 1, $total_pages ) );
+		$logs        = Email_Log::get_logs( $args + [ 'limit' => $per_page, 'offset' => ( $paged - 1 ) * $per_page ] );
+
+		$type_labels = [
+			'admin'        => __( 'Notification', 'localform' ),
+			'confirmation' => __( 'Confirmation', 'localform' ),
+			'test'         => __( 'Test', 'localform' ),
+		];
+		?>
+		<div class="localform-settings-card">
+			<form method="get" class="localform-log-filter">
+				<input type="hidden" name="page" value="localform-settings">
+				<input type="hidden" name="section" value="email">
+				<input type="hidden" name="sub" value="log">
+				<select name="form_id" onchange="this.form.submit()">
+					<option value=""><?php esc_html_e( 'All forms', 'localform' ); ?></option>
+					<?php foreach ( $forms as $f ) : ?>
+						<option value="<?php echo esc_attr( $f->id ); ?>" <?php selected( $form_id, $f->id ); ?>><?php echo esc_html( $f->title ); ?></option>
+					<?php endforeach; ?>
+				</select>
+				<select name="status" onchange="this.form.submit()">
+					<option value=""><?php esc_html_e( 'All statuses', 'localform' ); ?></option>
+					<option value="sent" <?php selected( $status, 'sent' ); ?>><?php esc_html_e( 'Sent', 'localform' ); ?></option>
+					<option value="failed" <?php selected( $status, 'failed' ); ?>><?php esc_html_e( 'Failed', 'localform' ); ?></option>
+				</select>
+			</form>
+
+			<table class="localform-settings-table">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Form', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Type', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'To', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Subject', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Date', 'localform' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php if ( empty( $logs ) ) : ?>
+						<tr>
+							<td colspan="6" class="localform-table-empty"><?php esc_html_e( 'No emails logged yet.', 'localform' ); ?></td>
+						</tr>
+					<?php endif; ?>
+					<?php foreach ( $logs as $log ) : ?>
+						<tr>
+							<td><?php echo $log->form_id && isset( $titles[ (int) $log->form_id ] ) ? esc_html( $titles[ (int) $log->form_id ] ) : esc_html__( '-', 'localform' ); ?></td>
+							<td><?php echo esc_html( $type_labels[ $log->type ] ?? $log->type ); ?></td>
+							<td><?php echo esc_html( $log->recipient ); ?></td>
+							<td><?php echo esc_html( $log->subject ); ?></td>
+							<td>
+								<span class="localform-status localform-status--<?php echo esc_attr( sanitize_html_class( $log->status ) ); ?>">
+									<?php echo 'sent' === $log->status ? esc_html__( 'Sent', 'localform' ) : esc_html__( 'Failed', 'localform' ); ?>
+								</span>
+							</td>
+							<td><?php echo esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $log->created_at ) ); ?></td>
+						</tr>
+						<?php if ( ! empty( $log->error ) ) : ?>
+							<tr class="localform-table-detail-row">
+								<td colspan="6"><code><?php echo esc_html( $log->error ); ?></code></td>
+							</tr>
+						<?php endif; ?>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+
+			<p class="description">
+				<?php
+				printf(
+					/* translators: %d: number of days email logs are kept */
+					esc_html__( 'Entries are deleted after %d days. Message bodies are never stored - only who a message went to and whether the mailer took it.', 'localform' ),
+					(int) Settings::get_email_log_retention_days()
+				);
+				?>
+			</p>
+
+			<?php if ( $total_pages > 1 ) : ?>
+				<div class="localform-table-pagination">
+					<?php
+					echo paginate_links( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- paginate_links() output is already escaped by core.
+						[
+							'base'      => add_query_arg( 'paged', '%#%', $base_url ),
+							'format'    => '',
+							'prev_text' => __( '&laquo;', 'localform' ),
+							'next_text' => __( '&raquo;', 'localform' ),
+							'total'     => $total_pages,
+							'current'   => $paged,
+						]
+					);
+					?>
+				</div>
+			<?php endif; ?>
+		</div>
 		<?php
 	}
 
@@ -1894,6 +2651,11 @@ class Admin {
 					<p>
 						<label for="localform_webhook_log_retention_days"><?php esc_html_e( 'Keep webhook logs for', 'localform' ); ?></label>
 						<input type="number" id="localform_webhook_log_retention_days" name="localform_settings[webhook_log_retention_days]" value="<?php echo esc_attr( (string) (int) ( $settings['webhook_log_retention_days'] ?? 30 ) ); ?>" min="1" step="1" class="small-text">
+						<?php esc_html_e( 'days', 'localform' ); ?>
+					</p>
+					<p>
+						<label for="localform_email_log_retention_days"><?php esc_html_e( 'Keep email logs for', 'localform' ); ?></label>
+						<input type="number" id="localform_email_log_retention_days" name="localform_settings[email_log_retention_days]" value="<?php echo esc_attr( (string) (int) ( $settings['email_log_retention_days'] ?? 30 ) ); ?>" min="1" step="1" class="small-text">
 						<?php esc_html_e( 'days', 'localform' ); ?>
 					</p>
 				</div>
@@ -2390,7 +3152,7 @@ class Admin {
 	}
 
 	public static function save_form(): void {
-		if ( ! current_user_can( 'manage_options' ) || ! check_admin_referer( 'localform_save_form', 'localform_save_form_nonce' ) ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) || ! check_admin_referer( 'localform_save_form', 'localform_save_form_nonce' ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 
@@ -2449,6 +3211,16 @@ class Admin {
 			$notifications = $stored ? (array) ( $stored->notifications ?? [] ) : [];
 		}
 
+		// Checkboxes post only what is ticked, so clearing every role looks
+		// exactly like a request that never rendered them. The paired marker
+		// tells the two apart - without it, unticking the last role would
+		// silently restore the previous list instead of emptying it.
+		$access_roles = isset( $post['access_roles'] ) ? (array) $post['access_roles'] : [];
+		if ( empty( $post['access_roles_submitted'] ) && $form_id ) {
+			$stored       = Form::get( $form_id );
+			$access_roles = $stored ? Form::access_roles( $stored ) : [];
+		}
+
 		$data = [
 			'title'             => $post['title'] ?? '',
 			'description'       => $post['description'] ?? '',
@@ -2465,8 +3237,15 @@ class Admin {
 			'max_submissions'   => $post['max_submissions'] ?? '',
 			'registration_opens'  => $post['registration_opens'] ?? '',
 			'registration_closes' => $post['registration_closes'] ?? '',
+			// The builder always posts this, paired with a hidden "0". A request
+			// that carries it not at all is not asking to close the form.
+			'accepting_responses' => ! isset( $post['accepting_responses'] ) || ! empty( $post['accepting_responses'] ),
+			'access'            => $post['access'] ?? 'public',
+			'access_roles'      => $access_roles,
+			'access_message'    => $post['access_message'] ?? '',
 			'closed_message'    => $post['closed_message'] ?? '',
 			'notifications'     => $notifications,
+			'quiz'              => isset( $post['quiz'] ) ? (array) $post['quiz'] : [],
 			'light_mode'        => ! empty( $post['light_mode'] ) ? 1 : 0,
 			'status'            => $post['status'] ?? 'publish',
 			'event_date'        => $post['event_date'] ?? '',
@@ -2534,8 +3313,126 @@ class Admin {
 		return Form::sanitize_style_settings( $settings );
 	}
 
+	/**
+	 * Flip one form's accepting-responses switch from the Forms list.
+	 */
+	public static function toggle_accepting(): void {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
+		}
+
+		$form_id = isset( $_GET['form_id'] ) ? (int) $_GET['form_id'] : 0;
+
+		check_admin_referer( 'localform_toggle_accepting_' . $form_id );
+
+		$accepting = isset( $_GET['accepting'] ) && '1' === sanitize_text_field( wp_unslash( $_GET['accepting'] ) );
+
+		Form::set_accepting( $form_id, $accepting );
+
+		wp_safe_redirect( admin_url( 'admin.php?page=localform' ) );
+		exit;
+	}
+
+	/**
+	 * Send a test email and come back to the Email settings with the result.
+	 */
+	public static function send_test_email(): void {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
+		}
+
+		check_admin_referer( 'localform_send_test_email' );
+
+		$to = isset( $_POST['test_email'] ) ? sanitize_email( wp_unslash( $_POST['test_email'] ) ) : '';
+		if ( ! $to || ! is_email( $to ) ) {
+			$to = (string) wp_get_current_user()->user_email;
+		}
+
+		$sent = Email::send_test( $to );
+
+		wp_safe_redirect(
+			add_query_arg(
+				[
+					'page'                 => 'localform-settings',
+					'section'              => 'email',
+					'localform_test_email' => $sent ? 'sent' : 'failed',
+				],
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	/**
+	 * Record that this user has seen the email failures logged so far.
+	 */
+	public static function dismiss_email_failure(): void {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
+		}
+
+		check_admin_referer( 'localform_dismiss_email_failure' );
+
+		Email_Log::dismiss_failures( get_current_user_id() );
+
+		$referer = wp_get_referer();
+
+		wp_safe_redirect( $referer ?: admin_url( 'admin.php?page=localform' ) );
+		exit;
+	}
+
+	/**
+	 * Tell the site when its notification emails are not going out.
+	 *
+	 * The webhook log has always been able to answer this; email could not,
+	 * and an admin whose host silently drops mail had no way to tell that
+	 * apart from nobody registering. Shown only on LocalForm's own screens -
+	 * never site-wide, never on a screen belonging to WordPress or to another
+	 * plugin - and only until this user says they have seen it. A failure
+	 * logged after that is news again and says so.
+	 */
+	public static function render_email_failure_notice(): void {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			return;
+		}
+
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || false === strpos( (string) $screen->id, 'localform' ) ) {
+			return;
+		}
+
+		$failure = Email_Log::unseen_failure( get_current_user_id() );
+		if ( ! $failure ) {
+			return;
+		}
+
+		$log_url = admin_url( 'admin.php?page=localform-settings&section=email&sub=log&status=failed' );
+		?>
+		<div class="notice notice-warning">
+			<p>
+				<strong><?php esc_html_e( 'LocalForm could not send an email.', 'localform' ); ?></strong>
+				<?php
+				printf(
+					/* translators: 1: recipient address, 2: date and time of the failure */
+					esc_html__( 'The last attempt, to %1$s on %2$s, was refused by this site\'s mailer. Registrants are not receiving their confirmations.', 'localform' ),
+					'<code>' . esc_html( $failure->recipient ) . '</code>',
+					esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $failure->created_at ) )
+				);
+				?>
+			</p>
+			<?php if ( ! empty( $failure->error ) ) : ?>
+				<p><code><?php echo esc_html( $failure->error ); ?></code></p>
+			<?php endif; ?>
+			<p>
+				<a href="<?php echo esc_url( $log_url ); ?>" class="button button-secondary"><?php esc_html_e( 'See the email log', 'localform' ); ?></a>
+				<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=localform_dismiss_email_failure' ), 'localform_dismiss_email_failure' ) ); ?>" class="button button-link"><?php esc_html_e( 'Dismiss', 'localform' ); ?></a>
+			</p>
+		</div>
+		<?php
+	}
+
 	public static function copy_form(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 
@@ -2554,7 +3451,7 @@ class Admin {
 	}
 
 	public static function delete_form(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 
@@ -2569,7 +3466,7 @@ class Admin {
 	}
 
 	public static function delete_submission(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 
@@ -2589,7 +3486,7 @@ class Admin {
 	 * filters the Responses screen was showing when they hit Export.
 	 */
 	public static function export_submissions(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Capabilities::VIEW_RESPONSES ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 
@@ -2610,7 +3507,8 @@ class Admin {
 		// An export can outlast the default limits on a form with a long
 		// history; nothing below this point produces further output.
 		if ( function_exists( 'set_time_limit' ) ) {
-			@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- disabled on some hosts, and a slow export is better than none.
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.system_calls_set_time_limit, PluginCheck.CodeAnalysis.DiscouragedFunctions.set_time_limit -- disabled on some hosts, hence the @, and a slow export is better than one that dies half-written.
+			@set_time_limit( 0 );
 		}
 
 		while ( ob_get_level() > 0 ) {
@@ -2626,7 +3524,7 @@ class Admin {
 	 * Streams a full JSON backup of forms, submissions and settings.
 	 */
 	public static function export_backup(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 
@@ -2639,7 +3537,7 @@ class Admin {
 	 * Restores an uploaded JSON backup.
 	 */
 	public static function import_backup(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 

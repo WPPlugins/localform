@@ -39,7 +39,7 @@ class Submission_Print {
 	 * Streams the printable page and exits.
 	 */
 	public static function render(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( Capabilities::VIEW_RESPONSES ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
 
@@ -103,6 +103,17 @@ class Submission_Print {
 					<dt><?php esc_html_e( 'Submitted', 'localform' ); ?></dt>
 					<dd><?php echo esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $submission->created_at ) ); ?></dd>
 				</div>
+				<?php
+				// What turns a printed quiz result into a training record with
+				// somebody's name on it, rather than an anonymous score.
+				$_submitter = Submission::submitter_name( $submission );
+				if ( $_submitter ) :
+					?>
+					<div>
+						<dt><?php esc_html_e( 'Submitted by', 'localform' ); ?></dt>
+						<dd><?php echo esc_html( $_submitter ); ?></dd>
+					</div>
+				<?php endif; ?>
 			</dl>
 		</header>
 
@@ -268,6 +279,10 @@ class Submission_Print {
 		.lf-print-question { margin: 0 0 2px; color: #646970; font-size: 13px; font-weight: 600; }
 		.lf-print-value { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 		.lf-print-value.is-empty { color: #8c8f94; font-style: italic; }
+		/* The score of a quiz, printed under the answers - ruled off, because
+		   on a training record it is the line anybody filing this looks for. */
+		.lf-print-quiz { margin: 20px 0 0; padding-top: 12px; border-top: 1px solid #dcdcde; page-break-inside: avoid; break-inside: avoid; }
+		.lf-print-quiz .lf-print-value { font-size: 16px; font-weight: 700; }
 		.lf-print-footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid #dcdcde; color: #646970; font-size: 12px; }
 
 		@media print {

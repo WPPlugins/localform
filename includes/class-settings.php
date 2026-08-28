@@ -285,6 +285,7 @@ class Settings {
 			if ( isset( $input['review_requests_enabled'] ) ) {
 				$existing['review_requests_enabled'] = ! empty( $input['review_requests_enabled'] ) ? 1 : 0;
 			}
+			$existing['role_caps'] = self::sanitize_role_caps( $input['role_caps'] ?? [] );
 			return $existing;
 		}
 
@@ -306,6 +307,7 @@ class Settings {
 		if ( $section === 'data' ) {
 			$existing['submission_retention_days']  = max( 0, (int) ( $input['submission_retention_days'] ?? 0 ) );
 			$existing['webhook_log_retention_days'] = max( 1, (int) ( $input['webhook_log_retention_days'] ?? 30 ) );
+			$existing['email_log_retention_days']   = max( 1, (int) ( $input['email_log_retention_days'] ?? 30 ) );
 			$existing['keep_data_on_uninstall']     = ! empty( $input['keep_data_on_uninstall'] ) ? 1 : 0;
 			return $existing;
 		}
@@ -353,6 +355,44 @@ class Settings {
 	 *
 	 * @param array $settings Settings as they appeared in the backup file.
 	 */
+	/**
+	 * Which roles were granted which LocalForm capabilities.
+	 *
+	 * Both halves are checked against what exists rather than stored as sent:
+	 * a role slug that is not a role on this site, and anything that is not
+	 * one of LocalForm's own two capabilities, are dropped. An unticked box
+	 * posts nothing, so an empty result means "no role but administrator",
+	 * which is the state a site starts in.
+	 *
+	 * @param mixed $input Raw role => capabilities map.
+	 * @return array<string, string[]>
+	 */
+	private static function sanitize_role_caps( $input ): array {
+		$roles = Capabilities::assignable_roles();
+		$clean = [];
+
+		foreach ( (array) $input as $role => $caps ) {
+			$role = sanitize_key( (string) $role );
+
+			if ( ! isset( $roles[ $role ] ) ) {
+				continue;
+			}
+
+			$caps = array_values(
+				array_intersect(
+					array_map( 'sanitize_key', array_keys( (array) $caps ) ),
+					Capabilities::all()
+				)
+			);
+
+			if ( $caps ) {
+				$clean[ $role ] = $caps;
+			}
+		}
+
+		return $clean;
+	}
+
 	public static function restore( array $settings ): void {
 		foreach ( [ 'general', 'email', 'data', 'webhooks', 'appearance', 'security' ] as $section ) {
 			$settings['_section'] = $section;
@@ -496,6 +536,11 @@ class Settings {
 	public static function get_webhook_log_retention_days(): int {
 		$settings = self::get_settings();
 		return max( 1, (int) ( $settings['webhook_log_retention_days'] ?? 30 ) );
+	}
+
+	public static function get_email_log_retention_days(): int {
+		$settings = self::get_settings();
+		return max( 1, (int) ( $settings['email_log_retention_days'] ?? 30 ) );
 	}
 
 	/**

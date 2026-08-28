@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: LocalForm - Form Builder for Contact Forms, Surveys & Event Registration
- * Description: Self-hosted form builder for surveys, sign-ups and event registration - a Google Forms alternative that keeps every response on your own site, with webhooks to send it anywhere else.
- * Version: 2.5.0
+ * Description: Self-hosted form builder for surveys, sign-ups, event registration and quizzes - a Google Forms alternative that keeps every response on your own site, with webhooks to send it anywhere else.
+ * Version: 2.6.0
  * Requires at least: 6.5
  * Requires PHP: 7.4
  * Author: thexerox
@@ -16,13 +16,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LOCALFORM_VERSION', '2.5.0' );
+define( 'LOCALFORM_VERSION', '2.6.0' );
 define( 'LOCALFORM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_FILE', __FILE__ );
 define( 'LOCALFORM_TABLE_FORMS', 'localform_forms' );
 define( 'LOCALFORM_TABLE_SUBMISSIONS', 'localform_submissions' );
 define( 'LOCALFORM_TABLE_WEBHOOK_LOGS', 'localform_webhook_logs' );
+define( 'LOCALFORM_TABLE_EMAIL_LOGS', 'localform_email_logs' );
 
 /**
  * Fires once LocalForm's own classes are loaded and initialized, before the
@@ -71,8 +72,10 @@ register_activation_hook(
 	function () {
 		LocalForm\Database::migrate_legacy_data();
 		LocalForm\Database::install();
+		LocalForm\Capabilities::install();
 		LocalForm\Page::register_rewrite_rules();
 		LocalForm\Webhook::schedule_cleanup();
+		LocalForm\Email_Log::schedule_cleanup();
 		LocalForm\Submission::schedule_cleanup();
 		flush_rewrite_rules();
 	}
@@ -84,7 +87,9 @@ register_activation_hook(
 register_deactivation_hook(
 	__FILE__,
 	function () {
+		LocalForm\Capabilities::remove_all();
 		LocalForm\Webhook::unschedule_cleanup();
+		LocalForm\Email_Log::unschedule_cleanup();
 		LocalForm\Submission::unschedule_cleanup();
 		flush_rewrite_rules();
 	}
@@ -99,6 +104,7 @@ add_action(
 		// No load_plugin_textdomain() call: WordPress 4.6+ loads translations for
 		// plugins hosted on WordPress.org automatically, on demand.
 
+		LocalForm\Capabilities::init();
 		LocalForm\Database::init();
 		LocalForm\Admin::init();
 		LocalForm\Frontend::init();
@@ -109,7 +115,11 @@ add_action(
 		LocalForm\Security::init();
 		LocalForm\Page::init();
 		LocalForm\Email::init();
+		LocalForm\Email_Log::init();
+		LocalForm\Unread::init();
+		LocalForm\Quiz::init();
 		LocalForm\Embed::init();
+		LocalForm\Blocks::init();
 		LocalForm\Rest_Api::init();
 		LocalForm\Abilities::init();
 		LocalForm\Privacy::init();

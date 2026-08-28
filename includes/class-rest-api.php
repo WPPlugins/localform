@@ -8,8 +8,15 @@ class Rest_Api {
 	}
 
 	public static function register_routes(): void {
-		$permission_callback = function () {
-			return current_user_can( 'manage_options' );
+		// A form's structure is configuration; its responses are the data
+		// people entered. The two are read by different jobs on a site, so
+		// they are gated by the two capabilities rather than by one.
+		$can_manage = function () {
+			return current_user_can( Capabilities::MANAGE );
+		};
+
+		$can_view_responses = function () {
+			return current_user_can( Capabilities::VIEW_RESPONSES );
 		};
 
 		register_rest_route(
@@ -18,7 +25,7 @@ class Rest_Api {
 			[
 				'methods'             => 'GET',
 				'callback'            => [ self::class, 'get_schema' ],
-				'permission_callback' => $permission_callback,
+				'permission_callback' => $can_manage,
 				'args'                => [
 					'id' => [
 						'validate_callback' => function ( $value ) {
@@ -35,7 +42,7 @@ class Rest_Api {
 			[
 				'methods'             => 'GET',
 				'callback'            => [ self::class, 'get_schemas' ],
-				'permission_callback' => $permission_callback,
+				'permission_callback' => $can_manage,
 				'args'                => [
 					'limit'  => [
 						'default'           => 100,
@@ -59,7 +66,7 @@ class Rest_Api {
 			[
 				'methods'             => 'GET',
 				'callback'            => [ self::class, 'get_submissions' ],
-				'permission_callback' => $permission_callback,
+				'permission_callback' => $can_view_responses,
 				'args'                => [
 					'id'        => [
 						'validate_callback' => function ( $value ) {

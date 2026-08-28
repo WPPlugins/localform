@@ -6,7 +6,7 @@
  * the `localform:diagram:render` event on `document`; the handler receives a
  * context object with the collected steps/fields, their diagram nodes, and a
  * `connect()` helper for drawing an arrow between two nodes.
- * See docs/hooks.md.
+ * See docs.localform.dev/developer/hooks.
  */
 (function ($) {
   "use strict";

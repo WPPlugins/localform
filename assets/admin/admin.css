@@ -2256,6 +2256,46 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   color: #495057;
 }
 
+.localform-status--sent {
+  background: #d1e7dd;
+  color: #0f5132;
+}
+
+/* A form whose "accepting responses" switch is off, and the email log's
+   equivalent of a webhook that never got through. */
+.localform-status--closed {
+  background: #fff3cd;
+  color: #664d03;
+}
+
+/* A form only some people may fill in. Cooler than --closed: it is not a
+   warning, just something you would want to know before wondering why the
+   response count is low. */
+.localform-status--restricted {
+  background: #e7edf7;
+  color: #2c3e58;
+}
+
+/* "3 new" beside a form's response count. Reads as a link, not a pill, so it
+   never competes with the status badges in the column next to it. */
+.localform-new-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 12px;
+  background: #d63638;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.localform-new-badge:hover,
+.localform-new-badge:focus {
+  background: #b32d2e;
+  color: #fff;
+}
+
 /* Status toggle button in the top bar */
 .localform-status-toggle {
   display: inline-flex;
@@ -2452,6 +2492,19 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 
 .localform-settings-table tbody tr:last-child > td {
   border-bottom: none;
+}
+
+/* Access: one row per role, one checkbox per permission. The permission
+   columns stay narrow so the role name keeps the width it needs. */
+.localform-role-caps th:not(:first-child),
+.localform-role-caps td:not(:first-child) {
+  width: 140px;
+  text-align: center;
+}
+
+.localform-role-caps input[type="checkbox"]:disabled {
+  /* The administrator row is a statement of fact, not a control. */
+  opacity: 0.5;
 }
 
 .localform-settings-table tbody tr:hover > td {
@@ -3251,4 +3304,262 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 /* Text blocks, sections and the consent line, inside a field card. */
 .localform-field-row--content .localform-richtext-editor {
   min-height: 90px;
+}
+
+/* ---------------------------------------------------------------------------
+   Quiz mode
+
+   The answer key is part of a question, not a separate screen: it sits inside
+   the question card, under the options it marks. Everything below is rendered
+   for every gradable question whatever quiz mode is set to, and revealed by
+   the page-level .is-quiz-mode class - the same bargain light mode makes with
+   the delivery settings, and for the same reason: a form saved while quiz mode
+   is off must keep the answer key it was given.
+   ------------------------------------------------------------------------ */
+
+.localform-option-correct,
+.localform-field-row--quiz {
+  display: none;
+}
+
+.localform-edit-page.is-quiz-mode .localform-field-row--quiz {
+  display: block;
+}
+
+/* A round tick beside each option, filled in when that option is the answer.
+   The checkbox itself is the control; the dashicon is what is looked at. */
+.localform-edit-page.is-quiz-mode .localform-option-correct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--lf-border);
+  border-radius: 50%;
+  color: var(--lf-muted);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.localform-option-correct input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+  flex: none;
+}
+
+.localform-option-correct .dashicons {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+}
+
+.localform-option-correct:hover {
+  border-color: #107c10;
+  color: #107c10;
+}
+
+.localform-option-correct:focus-within {
+  box-shadow: 0 0 0 2px rgba(16, 124, 16, 0.35);
+}
+
+/* Where :has() is available the whole tick fills in; where it is not, the
+   checkmark still turns green, so the state is never invisible. */
+.localform-option-correct input:checked ~ .dashicons {
+  color: #107c10;
+}
+
+.localform-option-correct:has(input:checked) {
+  background: #107c10;
+  border-color: #107c10;
+  color: #fff;
+}
+
+.localform-option-correct:has(input:checked) .dashicons {
+  color: #fff;
+}
+
+.localform-field-row--quiz {
+  border-top: 1px dashed var(--lf-border);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+
+.localform-field-row--quiz > label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-field-row--quiz textarea {
+  width: 100%;
+}
+
+.localform-field-row--quiz .description {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+/* Points and explanation belong to the key above them, so they share its row
+   rather than stacking into two more full-width fields. */
+.localform-quiz-field-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.localform-quiz-points {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  flex: 0 0 auto;
+}
+
+.localform-quiz-points input {
+  width: 76px;
+}
+
+.localform-quiz-feedback {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+/* The Quiz settings card: the switches under "Grade this form as a quiz" have
+   nothing to say until it is on. */
+.localform-quiz-settings {
+  display: none;
+}
+
+.localform-edit-page.is-quiz-mode .localform-quiz-settings {
+  display: block;
+}
+
+/* The Access card: three modes, from open to narrow, with the role list and
+   the message shown only for the modes they belong to. JS toggles them; they
+   start hidden so a card rendered before it runs does not flash the lot. */
+.localform-access-modes {
+  margin: 0 0 1rem;
+}
+
+.localform-access-modes legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.localform-access-mode {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.5rem;
+  margin-bottom: 0.6rem;
+  cursor: pointer;
+}
+
+.localform-access-mode input[type="radio"] {
+  margin: 0.2rem 0 0;
+}
+
+.localform-access-mode-label {
+  font-weight: 500;
+}
+
+.localform-access-mode .description {
+  grid-column: 2;
+  margin: 0;
+}
+
+.localform-access-roles,
+.localform-access-message {
+  display: none;
+}
+
+.localform-access-role-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.15rem 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.localform-access-role-list li {
+  margin: 0;
+}
+
+.localform-access-role-warning {
+  margin: 0.75rem 0 0;
+}
+
+/* Pass or fail, beside the score in the responses table. */
+.localform-quiz-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.localform-quiz-badge.is-passed {
+  background: #dff6dd;
+  color: #0b6a0b;
+}
+
+.localform-quiz-badge.is-failed {
+  background: #fde7e9;
+  color: #a4262c;
+}
+
+/* Quiz results, at the top of the Responses summary. */
+.localform-summary-card.is-quiz .localform-summary-question {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.localform-quiz-question-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.localform-quiz-question-table th,
+.localform-quiz-question-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.localform-quiz-question-table th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--lf-text-secondary);
+}
+
+.localform-quiz-question-table td:last-child,
+.localform-quiz-question-table th:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* The question everyone got wrong is the one this table exists to surface. */
+.localform-quiz-question-table tr.is-weak td {
+  background: #fef6f6;
 }

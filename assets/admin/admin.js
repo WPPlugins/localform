@@ -84,8 +84,8 @@
         escapeHtml(localform_admin.strings.options || "Options") +
         "</label>";
       html += '<div class="localform-options-list">';
-      options.forEach(function (option) {
-        html += renderOptionRow(fieldId, option);
+      options.forEach(function (option, index) {
+        html += renderOptionRow(fieldId, option, index, false);
       });
       html += "</div>";
       html +=
@@ -96,7 +96,11 @@
       return html;
     }
 
-    function renderOptionRow(fieldId, value) {
+    function renderOptionRow(fieldId, value, index, isCorrect) {
+      var correctLabel = escapeHtml(
+        localform_admin.strings.correct_answer || "Correct answer",
+      );
+
       return (
         '<div class="localform-option-row">' +
         '<input type="text" name="fields[' +
@@ -106,9 +110,111 @@
         '" placeholder="' +
         escapeHtml(localform_admin.strings.option || "Option") +
         '">' +
+        // The answer key travels by option index, not by option text, so
+        // renaming an option in the same save that marks it correct still
+        // lands on the right one. renumberOptions() keeps them in step.
+        '<label class="localform-option-correct" title="' +
+        correctLabel +
+        '"><input type="checkbox" name="fields[' +
+        fieldId +
+        '][quiz_correct][]" value="' +
+        (index || 0) +
+        '"' +
+        (isCorrect ? " checked" : "") +
+        '><span class="dashicons dashicons-yes"></span>' +
+        '<span class="screen-reader-text">' +
+        correctLabel +
+        "</span></label>" +
         '<button type="button" class="localform-remove-option"><span class="dashicons dashicons-no-alt"></span></button>' +
         "</div>"
       );
+    }
+
+    // Option indices are positional, so any add, remove or reorder has to
+    // renumber the whole list or the answer key drifts onto the wrong option.
+    function renumberOptions($options) {
+      $options
+        .find(".localform-option-row")
+        .each(function (index) {
+          $(this)
+            .find('.localform-option-correct input[type="checkbox"]')
+            .val(String(index));
+        });
+    }
+
+    function typeIsGradable(type) {
+      var gradable = localform_admin.strings.quiz_gradable_types || [];
+      return gradable.indexOf(type) !== -1;
+    }
+
+    function quizHint(type) {
+      if (type === "checkbox") {
+        return localform_admin.strings.quiz_hint_checkbox || "";
+      }
+      if (type === "radio" || type === "dropdown") {
+        return localform_admin.strings.quiz_hint_radio || "";
+      }
+      if (type === "number") {
+        return localform_admin.strings.quiz_hint_number || "";
+      }
+      return localform_admin.strings.quiz_hint_text || "";
+    }
+
+    // Mirrors Admin::render_admin_field_quiz(). Rendered for every gradable
+    // question whatever quiz mode is set to; the page-level is-quiz-mode class
+    // decides whether it is on screen.
+    function renderQuizField(fieldId, type, answers, points, feedback) {
+      var isChoice =
+        type === "radio" || type === "dropdown" || type === "checkbox";
+
+      var html =
+        '<div class="localform-field-row localform-field-row--quiz">' +
+        "<label>" +
+        escapeHtml(localform_admin.strings.answer_key || "Answer key") +
+        "</label>";
+
+      if (isChoice) {
+        html += '<p class="description">' + escapeHtml(quizHint(type)) + "</p>";
+      } else {
+        html +=
+          '<textarea name="fields[' +
+          fieldId +
+          '][quiz_answers_text]" rows="2" placeholder="' +
+          escapeHtml(
+            localform_admin.strings.quiz_accepted ||
+              "Accepted answers, one per line",
+          ) +
+          '">' +
+          escapeHtml((answers || []).join("\n")) +
+          "</textarea>" +
+          '<p class="description">' +
+          escapeHtml(quizHint(type)) +
+          "</p>";
+      }
+
+      html +=
+        '<div class="localform-quiz-field-meta">' +
+        '<label class="localform-quiz-points"><span>' +
+        escapeHtml(localform_admin.strings.quiz_points || "Points") +
+        '</span><input type="number" name="fields[' +
+        fieldId +
+        '][quiz_points]" value="' +
+        escapeHtml(String(points === undefined ? 1 : points)) +
+        '" min="0" max="1000" step="0.5"></label>' +
+        '<input type="text" class="localform-quiz-feedback" name="fields[' +
+        fieldId +
+        '][quiz_feedback]" value="' +
+        escapeHtml(feedback || "") +
+        '" placeholder="' +
+        escapeHtml(
+          localform_admin.strings.quiz_feedback ||
+            "Explanation shown with the result (optional)",
+        ) +
+        '">' +
+        "</div>" +
+        "</div>";
+
+      return html;
     }
 
     function renderContentField(fieldId, value, placeholder) {
@@ -344,6 +450,7 @@
           (type === "number" ? renderRangeField(id) : "") +
           (type === "rating" ? renderRatingField(id, 1, 5, "numbers") : "") +
           (type === "date_range" ? renderDateRangeField(id, true) : "") +
+          (typeIsGradable(type) ? renderQuizField(id, type, [], 1, "") : "") +
           "</div>" +
           '<div class="localform-field-footer"><label class="localform-required-toggle"><input type="checkbox" class="localform-switch-input" name="fields[' +
           id +
@@ -795,6 +902,38 @@
         } else if (!isDateRange && $daterange.length) {
           $daterange.remove();
         }
+
+        // The answer key looks different for a choice question and a typed
+        // one, so the row is rebuilt rather than shown - carrying the points
+        // and the explanation across, since those mean the same either way.
+        var $quiz = $body.find(".localform-field-row--quiz");
+        var wasGradable = $quiz.length > 0;
+        var isGradable = typeIsGradable(newType);
+
+        if (isGradable) {
+          var points = wasGradable
+            ? $quiz.find('[name$="[quiz_points]"]').val()
+            : 1;
+          var feedback = wasGradable
+            ? $quiz.find('[name$="[quiz_feedback]"]').val()
+            : "";
+          var typed = wasGradable
+            ? $quiz.find('[name$="[quiz_answers_text]"]').val() || ""
+            : "";
+
+          $quiz.remove();
+          $body.append(
+            renderQuizField(
+              fieldId,
+              newType,
+              typed === "" ? [] : typed.split("\n"),
+              points,
+              feedback,
+            ),
+          );
+        } else if (wasGradable) {
+          $quiz.remove();
+        }
       });
 
       bindOptions($card.find(".localform-field-options"));
@@ -865,23 +1004,29 @@
           var fieldId = $options
             .closest(".localform-field-card")
             .data("field-id");
-          var $row = $(renderOptionRow(fieldId, ""));
+          var index = $options.find(".localform-option-row").length;
+          var $row = $(renderOptionRow(fieldId, "", index, false));
           $options.find(".localform-options-list").append($row);
-          bindOptionRow($row);
-          $row.find("input").focus();
+          bindOptionRow($row, $options);
+          renumberOptions($options);
+          $row.find('input[type="text"]').focus();
         });
 
       $options.find(".localform-option-row").each(function () {
-        bindOptionRow($(this));
+        bindOptionRow($(this), $options);
       });
+
+      renumberOptions($options);
     }
 
-    function bindOptionRow($row) {
+    function bindOptionRow($row, $options) {
       $row
         .find(".localform-remove-option")
         .off("click")
         .on("click", function () {
+          var $list = $options || $row.closest(".localform-field-options");
           $row.remove();
+          renumberOptions($list);
         });
     }
 
@@ -889,6 +1034,38 @@
       var div = document.createElement("div");
       div.textContent = text;
       return div.innerHTML;
+    }
+
+    // Quiz mode. The answer keys are always in the DOM and always post; this
+    // only decides whether they are on screen, so a form saved with quiz mode
+    // off keeps the key it was given - the same bargain light mode makes with
+    // the delivery settings.
+    var $quizToggle = $builder.find("#localform_quiz_enabled");
+    if ($quizToggle.length) {
+      $quizToggle.on("change", function () {
+        $builder.toggleClass("is-quiz-mode", this.checked);
+      });
+    }
+
+    // Access mode. Same bargain as quiz mode above: the role boxes and the
+    // message are always in the DOM and always post, so a form switched back
+    // to public keeps the roles it was given rather than losing them to a
+    // radio button. `data-shown-when` lists the modes a block belongs to.
+    var $accessModes = $builder.find('.localform-access-modes input[name="access"]');
+    if ($accessModes.length) {
+      var $accessCard = $builder.find("#localform-section-form-access");
+
+      var syncAccessMode = function () {
+        var mode = $accessModes.filter(":checked").val() || "public";
+
+        $accessCard.find("[data-shown-when]").each(function () {
+          var modes = ($(this).attr("data-shown-when") || "").split(/\s+/);
+          $(this).toggle(modes.indexOf(mode) !== -1);
+        });
+      };
+
+      $accessModes.on("change", syncAccessMode);
+      syncAccessMode();
     }
 
     $(document).on("click", function () {
@@ -1050,6 +1227,9 @@
     // Settings sidebar nav - built lazily the first time the Settings tab
     // is opened so that any Pro-added cards are already in the DOM.
     var settingsNavBuilt = false;
+    // Replaced with the scroll-spy once the nav exists, so anything that
+    // shows or hides a card can ask the nav to catch up with it.
+    var refreshSettingsNav = function () {};
     function buildSettingsNav() {
       if (settingsNavBuilt) {
         return;
@@ -1068,6 +1248,7 @@
         "localform-section-general": "admin-settings",
         "localform-section-event": "calendar-alt",
         "localform-section-limits": "chart-bar",
+        "localform-section-form-access": "lock",
         "localform-section-notifications": "email-alt",
         "localform-section-custom-fields": "rest-api",
       };
@@ -1119,6 +1300,7 @@
           var top = $target.offset().top - 96 - 16;
           $("html, body").animate({ scrollTop: Math.max(0, top) }, 220);
         });
+        s.$item = $item;
         $nav.append($item);
       });
 
@@ -1128,22 +1310,58 @@
       $wrapper.append($nav).append($inner);
 
       // Scroll-spy: highlight the nav item whose section is nearest the top.
+      //
+      // Hidden cards are stepped over rather than measured. Custom Fields is
+      // hidden while the form is in light mode, and jQuery reports an offset
+      // of 0 for anything that is not laid out - which sits above every
+      // scroll position there is, so the hidden card would win the
+      // comparison from the moment the tab opened and leave a section nobody
+      // can see marked as the one being read. Their nav items go with them:
+      // an entry that scrolls nowhere is not worth clicking.
       function updateNav() {
         var scrollTop = $(window).scrollTop() + 120;
-        var activeId = sections[0].id;
+        // The last section is usually too short to ever reach the line the
+        // comparison above draws, so the bottom of the page selects it.
+        var atBottom =
+          $(window).scrollTop() + $(window).height() >=
+          $(document).height() - 2;
+
+        var first = null;
+        var last = null;
+        var activeId = null;
+
         sections.forEach(function (s) {
           var $el = $("#" + s.id);
-          if ($el.length && $el.offset().top <= scrollTop) {
+          var visible = $el.length > 0 && $el.is(":visible");
+
+          s.$item.toggle(visible);
+
+          if (!visible) {
+            return;
+          }
+
+          first = first || s.id;
+          last = s.id;
+
+          if ($el.offset().top <= scrollTop) {
             activeId = s.id;
           }
         });
-        $nav.find(".localform-settings-nav-item").each(function (i) {
-          $(this).toggleClass(
-            "is-active",
-            sections[i] && sections[i].id === activeId,
-          );
+
+        if (atBottom) {
+          activeId = last;
+        }
+
+        // Nothing has crossed the line yet: the top of the page is still the
+        // first section.
+        activeId = activeId || first;
+
+        sections.forEach(function (s) {
+          s.$item.toggleClass("is-active", s.id === activeId);
         });
       }
+
+      refreshSettingsNav = updateNav;
 
       $(window).on("scroll.settings-nav resize.settings-nav", updateNav);
       updateNav();
@@ -1223,6 +1441,8 @@
     if ($lightMode.length && $settingsPanel.length) {
       $lightMode.on("change", function () {
         $settingsPanel.toggleClass("is-light-mode", $(this).prop("checked"));
+        // A card just appeared or disappeared underneath the nav.
+        refreshSettingsNav();
       });
     }
 
@@ -1791,7 +2011,7 @@
     }
 
     // The builder's own handle, for an add-on that changes the form this
-    // screen is editing. See docs/hooks.md.
+    // screen is editing. See docs.localform.dev/developer/hooks.
     window.localformBuilder = {
       apply: apply,
       lock: lock,

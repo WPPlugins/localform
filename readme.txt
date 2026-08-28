@@ -1,14 +1,14 @@
 === LocalForm - Form Builder for Contact Forms, Surveys & Event Registration ===
 Contributors: thexerox
-Tags: contact form, forms, form builder, surveys, event registration
+Tags: contact form, form builder, survey, event registration, quiz
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.5.0
+Stable tag: 2.6.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Self-hosted form builder for contact forms, surveys and event registration - a Google Forms alternative that keeps every response on your own site.
+Self-hosted form builder for contact forms, surveys, event registration and quizzes - a Google Forms alternative that keeps responses on your site.
 
 == Description ==
 
@@ -23,6 +23,7 @@ If you have been collecting answers with a cloud form service such as Google For
 * **Contact forms.** Name, email and a message, with an email in your inbox every time someone writes in. Start from the template and publish in a minute.
 * **Surveys and feedback forms.** Ask your questions and read the results back as a summary with counts and charts, right in the admin.
 * **Sign-ups and intake forms.** Collect the details you need and get an email every time someone submits.
+* **Quizzes and knowledge checks.** Give the questions an answer key, set a pass mark, and every response is marked for you - with the score, the right answers and your own explanation shown the moment someone submits.
 * **Event registrations.** Set the event date, time, location, organizer and price, cap the number of registrations, open and close the form on a schedule, and send every registrant a confirmation email.
 
 = Why LocalForm? =
@@ -39,8 +40,8 @@ If you have been collecting answers with a cloud form service such as Google For
 **Building forms**
 
 * Drag-and-drop builder in the WordPress admin - no code, no page builder needed.
-* Starter templates for a contact form, a feedback survey, an event registration and an RSVP - they open the builder with the questions already written, and every one of them stays editable. Nothing is saved until you hit Save.
-* Question types: text, long text, email, phone, number, dropdown, single choice, checkboxes, consent, date, date range and rating.
+* Starter templates for a contact form, a feedback survey, an event registration, an RSVP and a quiz - they open the builder with the questions already written, and every one of them stays editable. Nothing is saved until you hit Save.
+* Question types: text, long text, email, phone, number, dropdown, single choice, checkboxes, consent, date, date range and rating. Any of them can be marked as part of a quiz where marking makes sense - see Quizzes below.
 * A consent question renders as a single tick box with your own wording beside it - put a link to your privacy policy in it and require it before the form can be sent.
 * Add section titles, text and images between questions to explain or break up a long form.
 * Multi-step forms, with no extra setup: add a section title and everything after it becomes the next step, with a progress bar, a step counter and Back and Next buttons. A long registration or intake form asks a few questions at a time instead of showing a wall of them.
@@ -51,7 +52,8 @@ If you have been collecting answers with a cloud form service such as Google For
 **Sharing your form**
 
 * Every form gets its own page at a web address you choose.
-* Place a form inside an existing page or post with the `[localform id="123"]` shortcode or the LocalForm block.
+* Place a form inside an existing page or post with the `[localform id="123"]` shortcode or the LocalForm block, which shows the real form while you edit.
+* A QR Code block puts a scannable link to a form on any page - for a flyer, a poster or a slide.
 * Share dialog in the builder: copy the link, copy the embed code, or download a QR code for print and posters.
 * Forms are shown full-screen by default, or in your theme's normal page layout if you prefer.
 
@@ -61,10 +63,24 @@ If you have been collecting answers with a cloud form service such as Google For
 * Get an email whenever someone submits, and send the person who submitted a confirmation email you can customize with their answers.
 * Attach a calendar invitation to that confirmation email, so a registrant adds the event to Outlook, Google Calendar or Apple Calendar with one tap on their phone instead of retyping the date. It carries the event's date, time, location and organizer, and an event without a time is added as an all-day one.
 * Cap the number of registrations and set an opening and closing date and time, with your own message shown when the form is full or closed.
+* Stop taking responses whenever you like: an Accepting responses switch on the form, and a Stop accepting link on the forms list, close a form on the spot without touching a date or deleting anything.
+* See whether your notification emails are actually going out. Every message LocalForm sends is recorded - who it went to, what it was about, whether the mailer took it - with a Send test email button beside it, and a warning on your own LocalForm screens the first time one fails.
 * Built-in spam protection: a hidden trap field that differs per site and rotates daily, a check that the submission came from a real browser, rate limiting, blocking for repeat bot attempts, and duplicate-submission checks.
+* Decide who may fill a form in: anyone with the link, anyone signed in to your site, or only the roles you pick. Everyone else gets your own message instead of the form, with a sign-in link if that is all they are missing, and the refusal is enforced on the server rather than merely hidden in the page. Every response then records which account left it, shown in the responses list, in your exports and on the printout - so an internal report, a staff form or a training quiz becomes a record with a name on it rather than an anonymous one.
+
+**Quizzes**
+
+* Turn any form into a marked one: tick the correct options, or type the answers you accept, and LocalForm scores every response.
+* Works on single choice, dropdown, checkbox, short text and number questions. Give the harder question more points; leave a question without an answer key and it is asked but not marked.
+* Set a pass mark and every response reads Passed or Not passed. Leave it empty to report a score and let nobody fail.
+* The person answering can be shown their score, which questions they got right, the correct answer where they did not, and a sentence of explanation you wrote - so a test doubles as the lesson.
+* The score goes in the confirmation email, in the responses list, in every export, and on the printout - which is what makes a response usable as a training record.
+* The Responses summary tells you how the group did and, question by question, how many got it right: the one everybody missed is highlighted.
+* Scores are worked out from the answer key each time they are read, never stored. Correct a key you got wrong and every response you have already collected is marked again - and switching grading on for the first time scores the answers a form collected before it was a quiz.
 
 **Reading and keeping your results**
 
+* A count in the admin menu of the responses that arrived since you last looked, per form on the forms list - the same badge WordPress puts on Comments, so a published form tells you it is being answered.
 * Browse every submission per form in the admin, a page at a time, with a date range and a search box to narrow the list down.
 * Summary view per question: counts and bar charts for choice questions, lowest/average/highest for numbers, per-day counts for dates, and the most recent answers for open questions.
 * Download responses as Excel (XLSX) or CSV - comma or semicolon separated, so Excel in Dutch, Belgian or German settings opens it in columns rather than one long line. Whatever the date range and search box are showing is what gets downloaded.
@@ -72,6 +88,7 @@ If you have been collecting answers with a cloud form service such as Google For
 * Print any single response, or save it as a PDF, from the Print link beside it.
 * Export from the command line with `wp localform export`, or read responses over the REST API - both with the same date and search filters.
 * Answers to a data request are handled by WordPress's own Tools > Export Personal Data and Tools > Erase Personal Data, which now include LocalForm responses.
+* Let a colleague read the responses without making them an administrator: two permissions of LocalForm's own, granted per role, so the coordinator sees the registrations and nothing else.
 * Back up every form, submission and setting to a single file, and restore it here or on another site.
 
 **Connecting to other tools**
@@ -94,7 +111,7 @@ LocalForm speaks MCP - the Model Context Protocol - so an AI assistant such as C
 
 Everything described above is in the free plugin and stays that way - none of it is a trial, a teaser or a limited version. LocalForm Pro is a separate paid add-on for the sites that need more, sold at [localform.dev](https://localform.dev/#pricing) and installed alongside the free plugin. If none of the following applies to you, you are not missing anything.
 
-* **Payments.** Charge for a registration and collect the money at submit, through Mollie - iDEAL, Bancontact, card, whatever your Mollie account has enabled. The response is saved before the payment starts, so an abandoned checkout still leaves you a registration to chase rather than nothing at all. Paid, unpaid and abandoned are all visible in Responses and in the XLSX export.
+* **Payments.** Charge for a registration and collect the money at submit, through Stripe or Mollie - card, Apple Pay, iDEAL, Bancontact, whatever your provider account has enabled. The response is saved before the payment starts, so an abandoned checkout still leaves you a registration to chase rather than nothing at all. Paid, unpaid and abandoned are all visible in Responses and in the XLSX export.
 * **Build with AI.** Describe the form you want, in your own words, and watch it built on your site - on the forms list for a new form, or docked beside the canvas for a change to the one you are editing. The free plugin's MCP support covers the same ground from an outside assistant; this is the same three abilities driven from inside the admin.
 * **Conditional fields.** Show a question only when another answer matches a rule, enforced both in the browser and on the server.
 * **More event detail.** Several dates per event, each with its own start and end time and its own count, and a labelled price list so adults, students and members can be charged different amounts.
@@ -121,7 +138,7 @@ No. There is no sign-up, no license key and no trial. Install the plugin and eve
 
 = Is there a paid version, and what does it add? =
 
-Yes - LocalForm Pro, a separate add-on sold at [localform.dev](https://localform.dev/#pricing). Nothing in the free plugin is limited, gated or timed to push you towards it: no submission cap, no form cap, no trial and no license key, and that is not going to change. Pro is for sites that need things the free plugin deliberately does not do - taking payment for a registration through Mollie, showing a question only when another answer matches a rule, several dates or several price tiers on one event, file uploads, a "Build with AI" panel inside the admin, Elementor widgets, and a set of webhook and field-naming controls for wiring forms into another system. The full list is under "LocalForm Pro" in the description above, and the documentation is at [docs.localform.dev](https://docs.localform.dev/pro/licensing).
+Yes - LocalForm Pro, a separate add-on sold at [localform.dev](https://localform.dev/#pricing). Nothing in the free plugin is limited, gated or timed to push you towards it: no submission cap, no form cap, no trial and no license key, and that is not going to change. Pro is for sites that need things the free plugin deliberately does not do - taking payment for a registration through Stripe or Mollie, showing a question only when another answer matches a rule, several dates or several price tiers on one event, file uploads, a "Build with AI" panel inside the admin, Elementor widgets, and a set of webhook and field-naming controls for wiring forms into another system. The full list is under "LocalForm Pro" in the description above, and the documentation is at [docs.localform.dev](https://docs.localform.dev/pro/licensing).
 
 = Does the plugin nag me? =
 
@@ -141,7 +158,7 @@ Yes. Give the form an event date under Settings > Event, then tick "Attach a cal
 
 = Can I build a poll or a quiz? =
 
-For a poll, yes - a single Single Choice or Checkbox question works well, and the Responses summary gives you counts and a bar chart per option without any extra setup. LocalForm does not do scored or graded quizzes (there is no "correct answer" or points system); if that is what you need, it is the one thing to look elsewhere for.
+Both. For a poll, a single Single Choice or Checkbox question works well, and the Responses summary gives you counts and a bar chart per option without any extra setup. For a quiz, switch on Quiz under the form's Settings and give the questions an answer key: tick the correct options, or type the answers you accept. Every response is then scored, with your own points per question and an optional pass mark, and the person answering can be shown their score, which questions they got right, the correct answer where they did not, and a sentence of explanation you wrote. Single choice, dropdown, checkbox, short text and number questions can all be marked; leave a question without an answer key and it is asked but not scored.
 
 = Where do my responses go? =
 
@@ -161,7 +178,7 @@ Every form gets its own page with a web address you choose - just share that lin
 
 = Can I put a form in an existing page? =
 
-Yes. Add the LocalForm block in the block editor, or paste the `[localform id="123"]` shortcode. The form's own page keeps working at the same time.
+Yes. Add the LocalForm block in the block editor - it renders the real form on the canvas, so you can see how it sits in the page before publishing - or paste the `[localform id="123"]` shortcode. The form's own page keeps working at the same time.
 
 = Do I get an email when someone fills in my form? =
 
@@ -170,6 +187,14 @@ Yes. Each form can email you on every submission, and can also send the person w
 = Can I stop taking registrations after a certain number, or on a certain date? =
 
 Yes. Set a maximum number of registrations and/or an opening and closing date and time per form. Once the form is full or closed, visitors see a message you write instead of the form. The maximum requires responses to be saved in WordPress.
+
+= Can I limit a form to certain people? =
+
+Yes. Under the form's Settings > Access, choose who can fill it in: anyone with the link (the default), anyone signed in to your site, or only the roles you tick. Someone who is not allowed sees the form's title and a message you can write yourself - plus a sign-in button if being signed out is all that is wrong - and a submission from them is refused by the server, not just hidden in the page. Every response then records which WordPress account left it, and a "Submitted by" column appears in the responses list, in your exports and on the printout, which is what makes a staff form or a training quiz usable as a record.
+
+Anyone who can manage forms is always let through, so you can preview a restricted form without keeping a test account - with a notice above it reminding you that everybody else is being turned away.
+
+Limiting a form to particular *people* rather than roles is not built in; a membership plugin can do it through the `localform_user_may_submit` filter.
 
 = Will the form match my site's design? =
 
@@ -236,6 +261,26 @@ The one outbound request it can make is entirely under your control: if you ente
 
 == Changelog ==
 
+= 2.6.0 =
+* Fixed: on a site that had never saved its settings before, the first save of Settings > General > Access recorded the roles you ticked but did not actually grant them. The screen came back looking right, yet the permissions themselves were only written the second time you pressed Save - so a colleague you had just given View responses to could still be turned away from the responses screen. The first save now takes effect like any other.
+* The developer reference - every hook and filter LocalForm offers an add-on - is now published at docs.localform.dev under Developer, alongside the REST API and MCP pages. It used to live only in the source repository, which nobody outside the team can open, so the pages that pointed at it were pointing at a file the reader could not reach. Nothing in the plugin changed.
+* Forms can be restricted to the people who should be filling them in. A new Access card on the form's Settings tab offers three choices - anyone with the link, anyone signed in to the site, or only the roles you tick - with your own message for whoever is turned away. Somebody who is merely signed out gets a sign-in button that brings them back to the form; somebody signed in with the wrong role does not, since it would only return them to the same page. The refusal is enforced on the server rather than merely hidden in the page, and the shortcode, the block and the form's own page are all covered, because the check sits in the same place the closing dates and the capacity limit do. A restricted form is kept out of page caches, so a cache cannot serve it to the wrong person, and its description and event card are held back along with the questions - only the title is shown, so a members-only form does not publish what it is about to everyone with the link. Anyone who can manage forms is let through any restriction, so a form can be previewed without keeping a test account, with a notice above it saying plainly that everybody else is being turned away. The forms list marks restricted forms, and the editor warns you if a form is limited to a role that no longer exists - which would otherwise stop it collecting anything without saying so.
+* Responses now record which account left them, whenever somebody was signed in. A "Submitted by" column appears in the responses list, in the Excel and CSV exports and on the printout - but only on a form that actually has one, so nothing changes for a public form, and switching a login gate off later does not hide the names already collected. It is a name to read and nothing more: no permission anywhere is decided by it. The webhook payload carries the account's ID as `user_id` (null when nobody was signed in), Tools > Export Personal Data and Tools > Erase Personal Data find responses by the account as well as by an address written in an answer - which is the only way to reach a response to a form that never asked for one - and an AI assistant connected over MCP can set all three settings, as `access`, `access_roles` and `access_message`.
+* Fixed: the FAQ in this readme still said LocalForm could not do scored or graded quizzes, and sent anyone who wanted one elsewhere. Quiz mode has been in the plugin since it was described three sections further up; the answer was simply never rewritten.
+* Fixed: the section menu down the side of a form's Settings tab highlighted the wrong entry. Custom Fields is hidden while a form is in light mode, and a hidden card measures as sitting above everything on the page, so the menu marked a section nobody could see as the one being read - and left it marked however far you scrolled. Hidden sections are now left out of the menu altogether, the entry you land on at the bottom of the page is the one that lights up, and flipping the light mode switch updates the menu straight away.
+* Fixed: the Stop accepting link on the forms list read its parameter from the URL without unslashing it first. Harmless in practice - the value is compared against "1" and the action is nonce-checked - but it is the kind of shortcut that stops being harmless when the code around it changes.
+* Roles and permissions. Until now every LocalForm screen required a site administrator, so the colleague who reads the registrations had to be given the run of the whole site to do it. LocalForm now has two permissions of its own - View responses, and Manage forms - and Settings > General > Access gives either to any role. Someone with View responses gets the responses screen in full (filters, summary, exports, printouts) and a read-only forms list to reach it by; they cannot build, delete or configure anything. Managing forms includes viewing responses. They are ordinary WordPress capabilities, so Members, User Role Editor and the like list them too. Nothing changes for existing sites: anyone who could administer the site keeps both.
+* The admin menu now carries a count of the responses that arrived since you last looked, the way WordPress counts pending comments, and the forms list marks which form they came in on. Opening a form's responses clears its share of the count. It is per person rather than per site, and it starts from zero on an existing site: installing this does not report ten years of history as new.
+* An Accepting responses switch per form, under Registration Limits and as a Stop accepting link on the forms list. It closes the form on the spot - visitors see the closed message - whatever its opening and closing dates say, and switching it back on picks up where you left off. Nothing already collected is touched. An AI assistant connected over MCP can set it too.
+* Email now has a delivery log, the way webhooks always have. Every notification and confirmation LocalForm sends is recorded under Settings > Email > Delivery log with the recipient, the subject and whether the mailer accepted it - and the mailer's own error when it did not. There is a Send test email button beside it, and the first time a message fails, LocalForm says so on its own screens instead of letting a site that silently drops mail look like a site nobody is registering for. Message bodies are never stored, and entries are deleted after 30 days (adjustable under Settings > Data).
+* Quiz mode. Any form can now be marked: switch on Quiz under the form's Settings, tick the correct option on each question - or type the answers you accept - and every response is scored. Set what each question is worth, a pass mark, and a sentence of explanation to show with the answer. The person who submitted sees their score, which questions they got right, and the correct answer where they did not; you see a Score column in the responses list, score columns in every export and on the printout, and a Quiz results block in the summary that says how the group did and which question everybody got wrong. Scores are worked out from the answer key each time they are read rather than stored, so correcting a key you got wrong re-marks every response you have already collected - and switching grading on for the first time scores the answers a form collected before it was a quiz. There is a Quiz starter template, and an AI assistant connected over MCP can write the whole quiz, answer key included.
+* The LocalForm block now shows the real form while you are editing, instead of a grey placeholder that told you nothing about how the form would sit in the page. The form can also be swapped from a Form panel in the sidebar once one is picked, and the block understands wide and full width plus the usual margin and padding controls.
+* New QR Code block. Drop a scannable code for any form onto a page - the poster you are laying out, the last slide of a talk, a flyer you print from the browser. Pick the form, set how big the code should be, and optionally print the form's title underneath. As with the Share button's QR code, it is drawn on your own site: the form's address is never sent to an outside QR service.
+* LocalForm's blocks now sit together in a LocalForm category in the block inserter rather than being scattered through Widgets.
+* Fixed: the block's own wording in the editor now follows the site's language. The strings were prepared for translation but never handed to WordPress, so the block appeared in English whatever the site was set to.
+* Settings now opens on General rather than Webhooks. General is where the settings most people came for sit; webhooks are for the handful of sites that wire LocalForm into something else, and they had no reason to be the first thing everybody saw.
+* The LocalForm menu now ends with a Documentation entry, which opens the manual at docs.localform.dev in a new tab so you do not lose the screen you were on. Anyone who can read responses gets it, not only administrators. It is an ordinary link and nothing more - nothing is fetched from that site, and no visit to your admin is reported anywhere, unless you click it.
+
 = 2.5.0 =
 * The registrant's confirmation email can carry a calendar invitation. Tick "Attach a calendar invitation (.ics)" under Email Notifications and every confirmation for a form with an event date arrives with a calendar file holding the date, time, location and organizer - one tap to put it in Outlook, Google Calendar or Apple Calendar rather than retyping it. An event with no time is added as an all-day event, and the invitation is keyed to the form, so registering twice updates the same entry instead of leaving two.
 * Multi-step forms are now described in this readme. Nothing changed in the plugin: adding a section title has always split the form into steps with a progress bar, but the feature was never named, so nobody knew to look for it.
@@ -267,7 +312,7 @@ The one outbound request it can make is entirely under your control: if you ente
 * Tidied up the Rating question's settings in the builder: the two scale boxes and the Numbers-or-Stars choice now sit together on one line, instead of the dropdown stretching the full width of the question and towering over the boxes above it.
 * Deleting a response now also deletes anything stored alongside it outside the database - with the File Upload question in LocalForm Pro, that means the uploaded file itself. Previously the response row went and the file stayed on the server for good. The same applies to the retention setting under Settings > Data: expiring responses take their files with them. Nothing changes for a site not using file uploads.
 * Notification emails print a file upload's filename instead of its internal storage reference, so the email reads properly and no longer carries the one identifier that could be used to reach the file directly.
-* Two new extension points for add-ons: `localform_submission_deleted` (a response was removed - clean up what you stored for it) and `localform_email_field_value` (say how your field type's value should read in a notification email). Both documented in docs/hooks.md.
+* Two new extension points for add-ons: `localform_submission_deleted` (a response was removed - clean up what you stored for it) and `localform_email_field_value` (say how your field type's value should read in a notification email). Both documented at docs.localform.dev/developer/hooks.
 
 = 2.3.0 =
 * After your site has collected 25 responses, LocalForm asks once - on its own Forms and Responses screens - whether you would leave a review. "Not now" keeps it quiet for three months, "Don't ask again" for good, and untick LocalForm > Settings > General > "Ask for a review on WordPress.org" and it never asks at all. Nothing is sent anywhere: the plugin never checks whether you reviewed it.

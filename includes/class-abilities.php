@@ -168,7 +168,7 @@ class Abilities {
 	 * abilities require exactly what that screen requires.
 	 */
 	public static function can_manage(): bool {
-		return current_user_can( 'manage_options' );
+		return current_user_can( Capabilities::MANAGE );
 	}
 
 	/**
@@ -343,6 +343,23 @@ class Abilities {
 								'type'        => 'string',
 								'description' => __( 'Body of a text_block or section. Limited HTML allowed.', 'localform' ),
 							],
+
+							// The answer key. Only read on a gradable type
+							// (radio, dropdown, checkbox, text, number), and
+							// only marked when the form's `quiz.enabled` is on.
+							'quiz_answers'  => [
+								'type'        => 'array',
+								'description' => __( 'Accepted answers. On radio, dropdown and checkbox these must be options of this question; listing several on a radio or dropdown accepts any of them, while a checkbox is only correct when the full set is selected. On text they are matched ignoring capitals and surrounding spaces, on number as numbers. Omit to ask the question without marking it.', 'localform' ),
+								'items'       => [ 'type' => 'string' ],
+							],
+							'quiz_points'   => [
+								'type'        => 'number',
+								'description' => __( 'What a correct answer is worth. Defaults to 1.', 'localform' ),
+							],
+							'quiz_feedback' => [
+								'type'        => 'string',
+								'description' => __( 'Explanation shown with this question in the result, when the form shows its answers.', 'localform' ),
+							],
 						],
 						'required'   => [ 'type' ],
 					],
@@ -359,6 +376,24 @@ class Abilities {
 				'registration_closes' => [
 					'type'        => 'string',
 					'description' => __( 'Y-m-d H:i:s.', 'localform' ),
+				],
+				'accepting_responses' => [
+					'type'        => 'boolean',
+					'description' => __( 'False closes the form now, whatever its dates say. True is the default.', 'localform' ),
+				],
+				'access'              => [
+					'type'        => 'string',
+					'enum'        => [ 'public', 'members', 'roles' ],
+					'description' => __( 'Who may fill the form in. "public" (the default) is anyone with the link; "members" is anyone signed in to this site, whatever their role; "roles" is only the roles listed in access_roles. On anything but public, each response records which account left it, and anyone who can manage forms is let through so the form can still be previewed.', 'localform' ),
+				],
+				'access_roles'        => [
+					'type'        => 'array',
+					'items'       => [ 'type' => 'string' ],
+					'description' => __( 'Role slugs allowed to fill the form in, e.g. ["editor","subscriber"]. Only read when access is "roles"; an empty list there behaves like "members".', 'localform' ),
+				],
+				'access_message'      => [
+					'type'        => 'string',
+					'description' => __( 'Shown instead of the form to somebody who may not fill it in. Leave empty for the default wording.', 'localform' ),
 				],
 				'closed_message'      => [ 'type' => 'string' ],
 
@@ -378,6 +413,34 @@ class Abilities {
 					'description' => __( 'Headline price for the event. A decimal amount, not a whole number of currency units: 6.23 is as valid as 25, and is stored to two places.', 'localform' ),
 				],
 				'show_event_card'     => [ 'type' => 'boolean' ],
+
+				// Quiz mode. The answer key itself lives on the fields above.
+				'quiz'                => [
+					'type'        => 'object',
+					'description' => __( 'Grading. Scores are computed from the answer key on each read, never stored, so changing a key re-marks the responses already collected.', 'localform' ),
+					'properties'  => [
+						'enabled'      => [
+							'type'        => 'boolean',
+							'description' => __( 'Whether this form is marked. With it off the answer keys are kept but nothing is graded.', 'localform' ),
+						],
+						'pass_mark'    => [
+							'type'        => 'integer',
+							'description' => __( 'Percentage needed to pass, 0-100. 0 reports a score without passing or failing anyone.', 'localform' ),
+						],
+						'show_score'   => [
+							'type'        => 'boolean',
+							'description' => __( 'Show the score after submitting.', 'localform' ),
+						],
+						'show_answers' => [
+							'type'        => 'boolean',
+							'description' => __( 'Show which answers were right, with the correct one and its explanation.', 'localform' ),
+						],
+						'email_score'  => [
+							'type'        => 'boolean',
+							'description' => __( 'Include the score in the confirmation email, when one is sent.', 'localform' ),
+						],
+					],
+				],
 			],
 			'required'   => [ 'title' ],
 		];
