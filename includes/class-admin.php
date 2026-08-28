@@ -590,6 +590,15 @@ class Admin {
 		$slug_prefix_url = home_url( '/' . $slug_prefix );
 		?>
 		<div class="wrap localform-edit-page<?php echo ! empty( $quiz['enabled'] ) ? ' is-quiz-mode' : ''; ?>">
+			<?php
+			// WordPress relocates every admin notice to just after the first
+			// heading inside .wrap. The builder's own chrome has no heading, so
+			// without this marker the notices land after the diagram panel's
+			// <h2> - inside a panel that is hidden until the diagram is opened.
+			?>
+			<h1 class="screen-reader-text"><?php echo $form_id ? esc_html__( 'Edit form', 'localform' ) : esc_html__( 'Add New Form', 'localform' ); ?></h1>
+			<hr class="wp-header-end">
+
 			<?php if ( isset( $_GET['saved'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice for an already-verified save. ?>
 				<div class="notice notice-success is-dismissible">
 					<p><?php esc_html_e( 'Form saved.', 'localform' ); ?></p>
