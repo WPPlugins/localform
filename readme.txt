@@ -4,7 +4,7 @@ Tags: contact form, form builder, survey, event registration, quiz
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.6.1
+Stable tag: 2.7.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,6 +41,7 @@ If you have been collecting answers with a cloud form service such as Google For
 
 * Drag-and-drop builder in the WordPress admin - no code, no page builder needed.
 * Starter templates for a contact form, a feedback survey, an event registration, an RSVP and a quiz - they open the builder with the questions already written, and every one of them stays editable. Nothing is saved until you hit Save.
+* Already built the form somewhere else? Forms > Import brings it across from Contact Form 7, WPForms or Google Forms - the questions, their options and which ones are required. Contact Form 7 and WPForms forms are read straight off your own site, and neither plugin has to still be active. A Google Form comes across from its share link. Every import arrives as a draft with a report saying what could not be brought over, so you read it through before anything goes live.
 * Question types: text, long text, email, phone, number, dropdown, single choice, checkboxes, consent, date, date range and rating. Any of them can be marked as part of a quiz where marking makes sense - see Quizzes below.
 * A consent question renders as a single tick box with your own wording beside it - put a link to your privacy policy in it and require it before the form can be sent.
 * Add section titles, text and images between questions to explain or break up a long form.
@@ -65,7 +66,11 @@ If you have been collecting answers with a cloud form service such as Google For
 * Cap the number of registrations and set an opening and closing date and time, with your own message shown when the form is full or closed.
 * Stop taking responses whenever you like: an Accepting responses switch on the form, and a Stop accepting link on the forms list, close a form on the spot without touching a date or deleting anything.
 * See whether your notification emails are actually going out. Every message LocalForm sends is recorded - who it went to, what it was about, whether the mailer took it - with a Send test email button beside it, and a warning on your own LocalForm screens the first time one fails.
-* Built-in spam protection: a hidden trap field that differs per site and rotates daily, a check that the submission came from a real browser, rate limiting, blocking for repeat bot attempts, and duplicate-submission checks.
+* Built-in spam protection: a hidden trap field that differs per site and rotates daily, a check that the submission came from a real browser, rate limiting, blocking for repeat bot attempts, and duplicate-submission checks. None of it asks a visitor to prove anything.
+* A content filter for the spam a real browser sends: a link limit, and blocklists for words, email domains and IP addresses. It reads what actually arrived, which is what catches the junk that passes every invisible check.
+* An optional challenge - Cloudflare Turnstile or hCaptcha - for a site under sustained attack. Off by default, and best set to appear only for a visitor whose own device has already tripped the automated checks, so an ordinary visitor never meets one and no third-party script is loaded on their page.
+* A blocked-attempts log: what was turned away, from which form and why, with a seven-day summary. It is what turns the settings above from guesswork into tuning - and it is how you notice protection catching a real person. No IP addresses are stored; each entry carries a one-way hash instead.
+* Per-form spam settings, for the internal form a whole office fills in from one shared address and the one public form being hammered. Every form else follows the site.
 * Decide who may fill a form in: anyone with the link, anyone signed in to your site, or only the roles you pick. Everyone else gets your own message instead of the form, with a sign-in link if that is all they are missing, and the refusal is enforced on the server rather than merely hidden in the page. Every response then records which account left it, shown in the responses list, in your exports and on the printout - so an internal report, a staff form or a training quiz becomes a record with a name on it rather than an anonymous one.
 
 **Quizzes**
@@ -91,13 +96,6 @@ If you have been collecting answers with a cloud form service such as Google For
 * Let a colleague read the responses without making them an administrator: two permissions of LocalForm's own, granted per role, so the coordinator sees the registrations and nothing else.
 * Back up every form, submission and setting to a single file, and restore it here or on another site.
 
-**Connecting to other tools**
-
-* Send each submission to a web address of your choice (a webhook), to plug LocalForm into your own system or an automation tool like Zapier, Make or Power Automate.
-* Requests are signed and retried automatically if the receiving end is down, with a log of the last 30 days so you can see what went out.
-* Optionally skip saving submissions entirely and only send them onward.
-* REST API for a form's field structure, for developers building a custom renderer or syncing form definitions into another system. Authenticated with WordPress Application Passwords.
-
 **Building forms with an AI assistant (MCP)**
 
 LocalForm speaks MCP - the Model Context Protocol - so an AI assistant such as Claude can build your forms for you. Ask for "a registration form for the summer school on 12 and 13 August, with a student rate", and the form is created on your site, with its page, ready for you to review.
@@ -111,13 +109,17 @@ LocalForm speaks MCP - the Model Context Protocol - so an AI assistant such as C
 
 Everything described above is in the free plugin and stays that way - none of it is a trial, a teaser or a limited version. LocalForm Pro is a separate paid add-on for the sites that need more, sold at [localform.dev](https://localform.dev/#pricing) and installed alongside the free plugin. If none of the following applies to you, you are not missing anything.
 
-* **Payments.** Charge for a registration and collect the money at submit, through Stripe or Mollie - card, Apple Pay, iDEAL, Bancontact, whatever your provider account has enabled. The response is saved before the payment starts, so an abandoned checkout still leaves you a registration to chase rather than nothing at all. Paid, unpaid and abandoned are all visible in Responses and in the XLSX export.
-* **Build with AI.** Describe the form you want, in your own words, and watch it built on your site - on the forms list for a new form, or docked beside the canvas for a change to the one you are editing. The free plugin's MCP support covers the same ground from an outside assistant; this is the same three abilities driven from inside the admin.
-* **Conditional fields.** Show a question only when another answer matches a rule, enforced both in the browser and on the server.
-* **More event detail.** Several dates per event, each with its own start and end time and its own count, and a labelled price list so adults, students and members can be charged different amounts.
-* **More question types.** A File Upload field, stored outside the public media library and downloadable only by admins; a Yes/No switch built to drive conditional logic; and a one-click Invoice Details block of billing questions that appears only when that switch is on.
-* **Webhook and field controls.** Reusable global webhook fields carrying real JSON types, field name rules that keep the same concept arriving under the same name from every form, reusable field templates, and prefill from URL parameters.
-* **Elementor widgets.** Drop a form on any Elementor page, or list every upcoming event with a register link per date that opens the form with that date preselected.
+* **Payments.** Charge for a registration and take the money at submit, through Stripe, Mollie or your own WooCommerce shop.
+* **Build with AI.** Describe the form you want and watch it built on your site, from inside the admin.
+* **Registering several people.** One person books for their whole party, and the maximum counts people rather than bookings.
+* **Waiting list.** A full form keeps taking registrations and tells people where they stand, so a late cancellation gets filled.
+* **Mailing lists.** Add the person who filled in your form to a list at Flexmail, Brevo, MailerLite or Mailchimp, gated on a consent question of your own.
+* **Conditional fields.** Show a question only when another answer matches a rule.
+* **More event detail.** Several dates per event, each with its own times and count, and a labelled price list.
+* **More question types.** File upload, a Yes/No switch, and a one-click block of invoice questions.
+* **Webhook and field controls.** Global webhook fields, field name rules, reusable field templates, and prefill from URL parameters.
+* **Attendance sheets and scheduled exports.** A tick-off list per event date, and a form's responses emailed out daily, weekly or monthly.
+* **Elementor widgets.** A form on any Elementor page, or a list of upcoming events with a register link per date.
 
 The Pro add-on is not hosted on WordPress.org; it is documented at [docs.localform.dev](https://docs.localform.dev/pro/licensing).
 
@@ -132,21 +134,37 @@ LocalForm is fully translatable, with translations contributed through translate
 
 == Frequently Asked Questions ==
 
+= Can I bring my forms over from another plugin? =
+
+Yes. Forms > Import reads the forms Contact Form 7 and WPForms have on your site - neither plugin needs to still be active, since their forms stay in the database after they are switched off - and rebuilds a Google Form from its share link. The questions come across; the responses the old form already collected stay where they are, so export them from the old plugin if you need to keep them.
+
+Every imported form arrives as a draft, with a report listing anything that could not be brought across - a file upload question, a Google Forms grid - so you can add it by hand before publishing.
+
 = Do I need an account or a license key? =
 
 No. There is no sign-up, no license key and no trial. Install the plugin and everything described here works straight away, with no limit on the number of forms or submissions.
 
 = Is there a paid version, and what does it add? =
 
-Yes - LocalForm Pro, a separate add-on sold at [localform.dev](https://localform.dev/#pricing). Nothing in the free plugin is limited, gated or timed to push you towards it: no submission cap, no form cap, no trial and no license key, and that is not going to change. Pro is for sites that need things the free plugin deliberately does not do - taking payment for a registration through Stripe or Mollie, showing a question only when another answer matches a rule, several dates or several price tiers on one event, file uploads, a "Build with AI" panel inside the admin, Elementor widgets, and a set of webhook and field-naming controls for wiring forms into another system. The full list is under "LocalForm Pro" in the description above, and the documentation is at [docs.localform.dev](https://docs.localform.dev/pro/licensing).
+Yes - LocalForm Pro, a separate add-on sold at [localform.dev](https://localform.dev/#pricing). Nothing in the free plugin is limited, gated or timed to push you towards it: no submission cap, no form cap, no trial and no license key, and that is not going to change. Pro is for sites that need things the free plugin deliberately does not do - taking payment for a registration through Stripe, Mollie or a WooCommerce shop the site already runs, adding whoever ticked your newsletter box to Flexmail, Brevo, MailerLite or Mailchimp, showing a question only when another answer matches a rule, several dates or several price tiers on one event, file uploads, a "Build with AI" panel inside the admin, Elementor widgets, and a set of webhook and field-naming controls for wiring forms into another system. The full list is under "LocalForm Pro" in the description above, and the documentation is at [docs.localform.dev](https://docs.localform.dev/pro/licensing).
 
 = Does the plugin nag me? =
 
 Once, and only if you want it to. After your site has collected 25 responses, LocalForm asks on its own screens whether you would leave a review - with "Not now" and "Don't ask again" next to it, both remembered. Untick "Ask for a review on WordPress.org" under Settings > General and it never asks. Nothing else in the plugin interrupts you, and nothing is reported back to us either way.
 
+= Does LocalForm put a link to itself on my site? =
+
+Not unless you ask it to. There is a "Credit LocalForm under my forms" tick box under Settings > General, off unless you switch it on, which adds a small "Powered by LocalForm" line below your forms. Leave it alone and your visitors never see our name anywhere. If you do switch it on, the link carries nothing about your site and nobody who follows it is reported back to you or to us.
+
 = Can I use this instead of a cloud form service? =
 
 That is what it is built for. If you are used to Google Forms, Microsoft Forms or a similar service, you will recognise the way LocalForm works: add your questions, publish, share the link, and read the answers back as a summary. The differences are that the form sits on your own domain and carries your own branding, the responses are stored on your site rather than in someone else's account, and your visitors are not sent to a third-party page to answer. LocalForm is not affiliated with, or endorsed by, any of those services.
+
+= Can it add people to my Mailchimp or Brevo list? =
+
+Yes, with LocalForm Pro - Flexmail, Brevo, MailerLite and Mailchimp are all supported. You connect the service once, point a form at one of your lists, and name the tick box on the form that has to be ticked first: consent is a question your visitor answers, not a setting you switch on for them. Somebody who did not tick it is not subscribed, and somebody who unsubscribed from your list earlier is not quietly put back on it.
+
+The free plugin sends nothing anywhere on its own. If you want to wire responses into a mailing list yourself, the free plugin's webhook will post every submission to an automation tool such as Zapier, Make, n8n or Power Automate, and you can add the subscriber from there.
 
 = Can I split a long form over several steps? =
 
@@ -202,7 +220,11 @@ You choose the colors and font for each form, and forms are shown on a clean ful
 
 = How do you stop spam submissions? =
 
-LocalForm uses a hidden trap field that real visitors never see, limits how often the same visitor can submit, and blocks accidental duplicate submissions. You can adjust all three under Forms > Settings > Security.
+In layers, and without asking your visitors to prove anything. A hidden trap field real visitors never see; a check that the submission came from a browser that actually opened the form, and did not fill it in in milliseconds; a content filter that reads what arrived and rejects a wall of links, a blocklisted word or a throwaway email domain; a cap on how often one address may submit; and a block on accidental duplicates. Everything is under Forms > Settings > Security, and the Blocked attempts tab there shows what has been turned away and why, so you can tune it from what is actually happening rather than by guessing.
+
+If a site is being hit hard enough that none of that is enough, you can switch on a challenge (Cloudflare Turnstile or hCaptcha) - and set it to appear only for a visitor whose own device has already tripped the automated checks, so nobody else ever sees one. It is off until you configure it.
+
+A form can also have its own settings instead of the site's, which is what you want for an internal form a whole office fills in from one shared IP address.
 
 = Can I get my responses into Excel? =
 
@@ -236,9 +258,13 @@ The premium add-on, LocalForm Pro, adds the other half of this: a "Build with AI
 
 Not by itself. The free plugin makes no outbound request of any kind - an MCP assistant connects *to* your site, the way your browser does, and the abilities only read and write your own database. Whatever you type into that assistant goes to whoever you are using it with, exactly as it does when you chat with it about anything else; that is between you and them, and LocalForm is not in the middle of it.
 
+= Can I send submissions on to another system? =
+
+Yes. Every form can post each submission to a web address of your choice - a webhook - which is how you plug LocalForm into your own system or into an automation tool like Zapier, Make or Power Automate. Requests are signed and retried automatically if the receiving end is down, with a log of the last 30 days so you can see what went out, and a form can skip saving submissions entirely and only send them onward. There is also a REST API for a form's field structure, for building a custom renderer or syncing form definitions into another system, authenticated with WordPress Application Passwords.
+
 = Does LocalForm send any data to an external service? =
 
-No. The plugin makes no outbound requests of its own: no analytics, no license checks, no telemetry, and no remotely hosted fonts or scripts. The only request it can ever make is to a webhook address you enter yourself.
+Not unless you tell it to. The plugin makes no outbound requests of its own: no analytics, no license checks, no telemetry, and no remotely hosted fonts. It can only ever reach a service you set up yourself - a webhook URL you entered, the Google Form you asked it to import, or a spam-challenge provider whose keys you added. All three are described under External services below, and a site that configures none of them makes no outbound request at all.
 
 = Where do the fonts come from? =
 
@@ -250,7 +276,16 @@ This plugin does not connect to any external service on its own. It contains no 
 
 The MCP support described above adds no outbound request either: it registers WordPress Abilities, which an AI client calls by connecting *to* this site over the REST API, authenticated as a WordPress user. The plugin never contacts an AI provider, and holds no API key for one.
 
-The one outbound request it can make is entirely under your control: if you enter a webhook URL on a form (or as the site-wide default under Forms > Settings > Webhooks), each submission is POSTed as JSON to that URL, signed with HMAC-SHA256. That destination is chosen and operated by you - the plugin has no default endpoint and sends nothing anywhere if no webhook URL is configured. The payload contains the submitted answers, the form title and ID, the event details you set on the form, and any custom fields you added. Consult the privacy policy and terms of the service you point the webhook at, since they are the party receiving the data.
+Importing a Google Form is the one request the plugin can make to somebody else's service, and it happens only when an administrator pastes a form link into Forms > Import and presses the button. The plugin fetches that public form page - the same page anyone with the link already sees - and reads its questions out of it. Only Google's own form addresses are ever fetched (docs.google.com, forms.gle, forms.google.com); nothing about your site, your forms or your responses is sent to Google beyond the ordinary fact of the request, no account or API key is involved, and nothing is reported back to the plugin's author. If you would rather your site made no request at all, view the form page's source in your browser and paste that in instead - the importer reads it the same way. Google's privacy policy and terms apply to the page being fetched: https://policies.google.com/privacy and https://policies.google.com/terms
+
+The optional spam challenge is the third, and only exists once you choose a provider and enter its keys under Forms > Settings > Security. Two are supported, and neither is contacted before you configure it:
+
+* Cloudflare Turnstile. The visitor's browser loads https://challenges.cloudflare.com/turnstile/v0/api.js and your site verifies the answer at https://challenges.cloudflare.com/turnstile/v0/siteverify, sending your secret key, the token the widget produced and the visitor's IP address. Terms: https://www.cloudflare.com/website-terms/ - Privacy policy: https://www.cloudflare.com/privacypolicy/
+* hCaptcha. The visitor's browser loads https://js.hcaptcha.com/1/api.js and your site verifies the answer at https://api.hcaptcha.com/siteverify, sending the same three things. Terms: https://www.hcaptcha.com/terms - Privacy policy: https://www.hcaptcha.com/privacy
+
+No submitted answers are ever sent to either provider - only the challenge token. On the recommended "after repeated spam signals" setting, nothing is loaded from them at all for a visitor who has not tripped the automated checks. Whichever you pick, that provider's terms and privacy policy apply to the visitors who are challenged.
+
+The other outbound request it can make is entirely under your control: if you enter a webhook URL on a form (or as the site-wide default under Forms > Settings > Webhooks), each submission is POSTed as JSON to that URL, signed with HMAC-SHA256. That destination is chosen and operated by you - the plugin has no default endpoint and sends nothing anywhere if no webhook URL is configured. The payload contains the submitted answers, the form title and ID, the event details you set on the form, and any custom fields you added. Consult the privacy policy and terms of the service you point the webhook at, since they are the party receiving the data.
 
 == Screenshots ==
 
@@ -258,8 +293,39 @@ The one outbound request it can make is entirely under your control: if you ente
 2. Frontend fullscreen form page.
 3. Responses summary with per-question charts and XLSX export.
 4. Webhook log viewer.
+5. Importing forms from Contact Form 7, WPForms or Google Forms.
 
 == Changelog ==
+
+= 2.7.0 =
+* A form can now count down its remaining places out loud. Tick "Show how many places are left" under Registration Limits and the form prints "12 places left" with the event facts, dropping as registrations arrive. It is off unless you ask for it, because on an event with two hundred seats and three registrations, saying so in public advertises how empty it is - and it counts exactly what your maximum counts, so a form set to count only paid registrations does not take a place off the number for a checkout somebody walked away from.
+* Events can now say when they end, and where they are joined. The Event Details panel has an **Ends** date and time - for a school running over three days, or an evening that finishes at half nine - and an **Online link** for a meeting or a stream. The end is what the calendar file attached to a confirmation now runs until, instead of the hour it used to assume. The joining link is deliberately not printed on the form page: a meeting link on a public page is a meeting anybody can walk into, so it goes to the people who registered, in their confirmation email and in their calendar entry, where it becomes the location their calendar puts a join button on. Emails can use it as {event_url}, along with {event_when}, {event_time} and {event_location}.
+* A form with an event date now describes that event to search engines, in the head of its own page: what it is called, when it runs, where, who is organising it, what it costs and whether it is still open or sold out. This is what lets a registration form be listed as an event rather than as an ordinary page - the facts were always on the page, and until now only a person could read them. It is written on the form's own page and nowhere else, so a form you embedded in a page of your own is left to that page; unticking "Show event card on form page" switches it off along with the card, because it is the same facts in another format; and the joining link of an online event is never part of it. A price is published only when your currency symbol names one currency for certain - "kr" is three countries', so it is left out rather than published as the wrong money.
+* The paid add-on's Pro page now also mentions mailing lists, which it has gained: a form there can add the person who filled it in to a list at Flexmail, Brevo, MailerLite or Mailchimp, gated on a consent question on the form itself. Nothing in the free plugin changed to make room for it - as always, no feature here is limited, disabled or timed, and the free plugin still makes no outbound request of its own beyond the webhook URL you type in yourself.
+* The paid add-on is now easier to find, without anything in the free plugin being held back to make you look for it. The pointer that used to appear only on the forms list can now also appear on Responses; the Settings page carries a small card at the foot of its section menu saying what Pro adds; and LocalForm's own screens end with one line in the WordPress footer instead of the usual "Thank you for creating with WordPress", with the space under the page it needs so it does not sit against whatever the screen ends with. None of it is a notice you have to close, none of it sits next to a setting you cannot use, and nothing on your site is limited, disabled or timed by any of it - every feature you have stays free and unlimited, as before. The forms-list pointer now also waits its turn when the review request is due, so you are never asked two things on one screen, and all of it still disappears the moment Pro is installed or the `localform_show_promotions` filter says no.
+* The builder can now show you the form itself. A Preview button in the toolbar, next to the diagram, swaps the questions you are editing for the page a visitor gets - your colours, your font, your logo, the event details band, the step-by-step navigation, and every edit on screen at that moment, since nothing has to be saved first. It is the real front end rather than an impression of it: the same rendering your visitors get, in a frame of its own so the WordPress admin's own styling cannot repaint it, with a Desktop/Mobile switch for checking the width most people will actually be on. Nothing filled in there is sent or stored. And a form that is closed, full, not open yet or still a draft previews as its questions, with a line above saying what visitors would be seeing instead - because building a form ahead of the day it opens is exactly when you need to look at it.
+* Spam protection now reads what was actually submitted, not only where it came from. A new content filter rejects a submission carrying more links than you allow (five by default - a number no honest answer reaches), one containing a word or phrase from your own blocklist, or one mentioning an email domain you have had enough of; addresses are found anywhere in a submission, so a bot that buries its address in the middle of a message is caught too. There is an IP blocklist for the client that keeps coming back, checked before anything else. This is the layer that catches spam sent through a real browser, which passes every invisible check because a real browser genuinely did open your form.
+* Every rejection is now written down. Forms > Settings > Security > Blocked attempts lists what was turned away, from which form and why, with a summary of the last seven days. Until now every one of these failed silently: you could not tell whether the protection was doing anything, and - more to the point - you could not tell when it was catching a real visitor whose browser blocks the check. No IP addresses are stored; each entry carries a one-way hash of the sender's address, so repeat attempts group together on screen without your site keeping anyone's address. Entries are deleted after 30 days.
+* An optional challenge for a site under sustained attack: Cloudflare Turnstile or hCaptcha, off until you enter keys for one. It is best used on the recommended setting, where nobody sees a challenge until their own device has already tripped the automated checks a couple of times - an ordinary visitor never meets one, and their page loads nothing from the provider at all. Solving a challenge resends what was already filled in, so nothing is retyped, and one solved challenge stands for half an hour.
+* A form can now have its own spam settings instead of the site's. Switch it on in the builder's Spam Protection card for the two forms that never fitted one set of numbers: the internal form a whole office fills in from one shared IP address, where the site-wide rate limit locks out the tenth colleague to try, and the one public form being hammered, where you want a challenge without imposing one on everything else. Switching the override on starts from the site's current values so you can see what you are taking over.
+* Answers now have a maximum length. Nothing stopped one request putting megabytes of text into a single answer, which was then stored, emailed and posted to your webhook again on the way out. Long text accepts 5000 characters, short text 1000, and a question can set its own limit in the builder - useful where an answer has to be short, or honestly needs more room. The limit applies on screen as well as on the server, so somebody typing runs out of room rather than being told off after submitting. Oversized and absurdly nested requests are now turned away before they are even read.
+* The minimum fill time - how quickly after a form loads a submission is treated as automated - is now a setting rather than something only a developer could change, under Forms > Settings > Security. Raise it for a long form; set it to 0 to accept any speed while keeping the rest of the browser check.
+* Forms you built somewhere else can be brought over instead of typed again. A new Forms > Import screen reads the forms Contact Form 7 and WPForms have on this site - neither plugin needs to still be active, because their forms stay in the database after they are switched off, which is exactly the moment you want them - and rebuilds a Google Form from the share link you paste in. The questions come across with their wording, their type, their options and which ones are required; Contact Form 7 keeps its field names, so a webhook built against the old form goes on receiving the same keys. Everything lands as a draft with a page of its own and a report saying plainly what could not be brought across - a file upload question, a Google Forms grid, a Name field that had to become one question instead of two - so you correct it before anyone can fill it in rather than afterwards. Responses already collected are not touched and do not come across; they stay in the plugin that took them. Importing a Google Form is the only time LocalForm fetches anything from the internet, it only happens when you press the button, only Google's own form addresses are ever fetched, and pasting the page source instead skips the request altogether.
+* Forms and their response counts are now read through WordPress's object cache. On a site running a persistent cache - Redis, Memcached, or what most managed hosts switch on by default - the query behind every page that shows a form is answered from memory instead of the database, and a form with a capacity limit stops counting its responses afresh on every visit. Sites without one still save the repeated lookups a single page load was making. Nothing is cached across a change: saving a form, deleting one, flipping Accepting responses, or a new response arriving all take effect on the very next page view, as before.
+* Getting started is now a guided path rather than an empty screen. Activating the plugin takes you straight to Forms, and its row on the Plugins screen has a "Create a form" link. A site with no forms yet is greeted with the starter templates as the screen itself, instead of an empty six-column table under a collapsed panel you had to find and open. And the first form you save now tells you what to do with it: its public link and its shortcode, each with a copy button, plus a prompt to send yourself a test email while it still matters - a form that emails you on every response is worth checking before the first one arrives, because plenty of hosts send no mail at all and nothing says so until somebody's answer goes missing. All of it appears once, on this plugin's own screens.
+* Screen readers can now make sense of every question on a form. A question built from several inputs - a set of tick boxes or radio buttons, a star rating, a date range - carried a label pointing at an element that did not exist, so the question itself was never read out: somebody on a screen reader heard the options with nothing saying what was being asked. Those questions now name themselves properly, a date range says which box is the start and which is the end, and a consent tick box is read as the statement you are agreeing to rather than that statement run together with the field's label. Every field is also tied to its own error message, so a question that comes back rejected is read out with the reason attached instead of leaving the visitor to hunt for it, and a failed submission announces itself as an error rather than as a passing status update. Nothing about how a form looks or behaves otherwise has changed.
+* The form editor can now be cut down to the features your site actually uses. Forms > Settings > General > Form Builder lists what the editor is able to show - tags, event details, access, registration limits, per-form spam settings, quiz, email notifications and custom fields - and unticking one takes it out of every form editor on the site. It is for the common case where the person setting the site up is not the person building the forms: a colleague who only ever collects sign-ups should not have to read past a quiz answer key and a webhook payload to find the question they came for. Everything starts ticked, so nothing changes until you decide it should. Hiding is not clearing, exactly as with light mode - a form set up while a feature was on keeps everything it stored and goes on working, a registration cap still applies and a confirmation email still goes out, and ticking the feature again brings its settings back untouched. Switching off the per-form spam settings hides only that override; the site-wide protection under Settings > Security keeps running for every form.
+* The Access card in the form builder is drawn as the set of choices it is again. Its role tick boxes were stretched to the full width of the card and bordered like text boxes, with each role's name set underneath as a small bold caption, and the three access modes above them had lost their layout the same way. Settings cards now leave tick boxes and radio buttons their own size, so any card can hold a choice without restating it.
+* The pointer to the paid add-on on the forms list now answers the need the site has actually shown, instead of appearing purely because two forms exist. A site with an event date or a price on a form is told that Pro can take the payment along with the registration; a site with a form long enough that conditional fields would shorten it is told about those. Sites with neither signal see the line they saw before, at the same point they saw it before, so nobody is shown more of this than they were - it is the same one notice, on the same one screen, with the same permanent dismissal, saying something the reader has a reason to care about.
+* LocalForm Pro can now be tried for 14 days without a card, and the Pro page says so above the link to the price.
+* The launch discount is 70% off the first year, and the offer now says so. It previously read as coming off every renewal for the life of the subscription, which was never how the coupon was meant to work.
+* The pointer to the paid add-on now recognises three more things a site has already done, so the one sentence it shows is more often the one worth reading: a form nearly at its maximum is told a waiting list exists, a form with a newsletter tick box on it is told about mailing lists, and somebody who has exported responses by hand three times is told those can be emailed out on a schedule instead. All of it is read off your own forms at the moment the notice is considered - nothing is profiled and nothing is reported anywhere - and it is still the same single notice, on the same two screens, with the same permanent "Don't show this again".
+* The Pro page now shows where the line between free and paid actually falls, job by job, alongside what the add-on adds - including what the free plugin already does about each one, written to be read rather than to look thin. It also answers the four questions people ask before buying, and the launch offer now says how many days of it are left rather than only the date it closes.
+* An import that has to leave a question behind now says whether the add-on happens to have it. A Contact Form 7 or WPForms form with a file upload or a payment field has always been reported honestly as something LocalForm cannot ask for; the report now adds one sentence at the end naming where that question does exist. It is a footnote to the report and nothing else - nothing on the Import screen is disabled, the imported form is finished and usable either way, and questions Pro has no answer for either (a signature, a Google Forms grid) are not mentioned at all.
+* You can now credit LocalForm under your forms, if you want to. Settings > General > Credit LocalForm under my forms adds a small "Powered by LocalForm" line below every form, linking to localform.dev. It is off unless you switch it on, nothing about the form changes either way, and the link carries nothing about your site - no identifier, no campaign parameter, and nobody who follows it is reported back to you or to us.
+
+= 2.6.1 =
+* Fixed: saving a form in the editor looked like it had done nothing. The "Form saved." notice was there, but WordPress moves every admin notice to just below the first heading on the screen, and the only heading the editor has is the one on the diagram panel - which is hidden until you open the diagram. So the confirmation was moved out of sight, and it turned up later on the diagram instead. The editor now says where its notices belong, and the confirmation appears at the top of the page where you saved.
 
 = 2.6.0 =
 * Fixed: on a site that had never saved its settings before, the first save of Settings > General > Access recorded the roles you ticked but did not actually grant them. The screen came back looking right, yet the permissions themselves were only written the second time you pressed Save - so a colleague you had just given View responses to could still be turned away from the responses screen. The first save now takes effect like any other.
@@ -281,91 +347,6 @@ The one outbound request it can make is entirely under your control: if you ente
 * Settings now opens on General rather than Webhooks. General is where the settings most people came for sit; webhooks are for the handful of sites that wire LocalForm into something else, and they had no reason to be the first thing everybody saw.
 * The LocalForm menu now ends with a Documentation entry, which opens the manual at docs.localform.dev in a new tab so you do not lose the screen you were on. Anyone who can read responses gets it, not only administrators. It is an ordinary link and nothing more - nothing is fetched from that site, and no visit to your admin is reported anywhere, unless you click it.
 
-= 2.5.0 =
-* The registrant's confirmation email can carry a calendar invitation. Tick "Attach a calendar invitation (.ics)" under Email Notifications and every confirmation for a form with an event date arrives with a calendar file holding the date, time, location and organizer - one tap to put it in Outlook, Google Calendar or Apple Calendar rather than retyping it. An event with no time is added as an all-day event, and the invitation is keyed to the form, so registering twice updates the same entry instead of leaving two.
-* Multi-step forms are now described in this readme. Nothing changed in the plugin: adding a section title has always split the form into steps with a progress bar, but the feature was never named, so nobody knew to look for it.
-* Responses can now be downloaded as CSV as well as Excel. Pick the format next to the Export button. There are two CSV options: comma separated, and semicolon separated for Excel set to Dutch, Belgian, German or any other language where the decimal mark is a comma - that one opens in proper columns instead of cramming every response into a single cell. Both are written as UTF-8 with a byte order mark, so accented names arrive intact.
-* The Responses screen has a filter bar: a from and until date, and a search box that looks through every answer of a response at once. What the filter leaves on screen is exactly what the Export button downloads, and the filename says which range it covers, so two exports of the same form no longer land on top of each other in your downloads folder.
-* Responses are now shown a page at a time, with the total and page links above and below the table. Previously the screen showed the 50 most recent and gave no indication there were more.
-* Fixed: an export stopped at 10,000 responses and said nothing about it. A form with a longer history quietly handed you the newest 10,000 and left the rest out. Exports now run to the end of the form however long it is, reading a batch at a time rather than loading everything into memory at once.
-* LocalForm responses are now included in WordPress's own Tools > Export Personal Data and Tools > Erase Personal Data. Enter someone's email address and you get, or remove, every response they left across every form on the site. A response that merely mentions the address in a written answer - someone naming a colleague - is deliberately left alone, so a request never takes someone else's data with it. The privacy policy draft under Settings > Privacy also gets a suggested paragraph about what the plugin stores.
-* A new Excel option adds a Summary sheet alongside the responses: the same per-question counts, averages and percentages the Summary tab shows, laid out as rows you can pivot or paste into a report. It covers whatever the filter bar left on screen, so a monthly report is a date range and one download.
-* Print a single response, or save it as a PDF. The Print link next to each response opens it on its own page - the form's questions with the answers under them, section titles and all - ready for the browser's own Print dialog. Useful for an intake form that has to go in a paper file, or a registration someone wants a copy of. No PDF plugin needed: every browser already writes one.
-* Responses can be pulled without a browser. `wp localform export <form> --format=csv --from=2026-07-01 --file=july.csv` writes a file, or pipes to standard output with no `--file`; `wp localform forms` lists the forms and their response counts. There is also a REST endpoint, `localform/v1/forms/<id>/submissions`, taking the same date and search filters and reporting totals in the usual `X-WP-Total` headers. Both are for administrators only.
-* Fixed: the per-question summary quietly stopped at the newest 10,000 responses and presented the result as the whole picture. The cap is still there - a summary has to hold the answers in memory to count them - but the screen and the summary sheet now say when it applies.
-* For add-ons: the export was rebuilt around a single `LocalForm\Export` class, so a new format is a writer plus one entry on the new `localform_export_formats` filter rather than a copy of the row-building loop. The existing `localform_export_headers` and `localform_export_row` filters are unchanged and now apply to every format.
-
-= 2.4.1 =
-* Tested against WordPress 7.1.
-* A form's colours, font and background image are now checked against the same allow-list wherever the form was saved from - the builder already did this, but a restored backup, the `localform/save-form` ability an AI or MCP client calls, and an add-on writing straight to `Form::save()` did not. A colour that is not a colour is dropped and the default applies, so nothing a form carries can add styling of its own to the admin screens. No form you built in the builder is affected.
-* Fixed: on a site running WordPress 6.9 or newer, the MCP abilities registered their category through a function the plugin never checked for first. Nothing goes wrong on a released WordPress, but a site part-way into 6.9 - a beta, or the Abilities API arriving through a feature plugin - could hit a fatal error instead of simply going without the feature.
-* Notification emails: the name a message is sent under is now quoted and stripped of anything a mail header treats as punctuation, so a name with a comma in it stays one sender and nothing else can be smuggled into the header alongside it.
-
-= 2.4.0 =
-* A formatting toolbar on every box where you write something for visitors to read: the form description, the success and closed messages, the content of a Text Block, a Section or a Consent question, and the default success message and footer content under Settings. Bold, italic, links, bulleted and numbered lists, and a button that takes formatting off again. Text pasted in from Word or another web page arrives as plain words rather than dragging its old styling along. Everything you wrote before is left exactly as it was, and the confirmation email keeps its plain box - LocalForm sends plain-text email, where bold and links would only show up as raw code.
-* Starter templates on the Forms screen: a contact form, a feedback survey, an event registration and an RSVP. Picking one opens the builder with the questions already written; nothing is saved until you press Save, and every question stays editable. Add your own with the `localform_form_templates` filter.
-* New Consent question type: one tick box with your own wording beside it, links allowed so you can point at your privacy policy, and the answer stored with the response. Mark it required and the form cannot be sent until it is ticked.
-* Minimum requirements lowered to WordPress 6.5 and PHP 7.4, so LocalForm installs on around half again as many sites. Nothing in the plugin needed newer than that.
-* The readme on WordPress.org now says what the paid add-on does, in a "LocalForm Pro" section at the end of the description and an FAQ entry beside the one about license keys. Both spell out that nothing in the free plugin is capped, gated or timed, so anyone finding LocalForm through the directory can tell what they are getting for free and what they are not, before they install rather than after.
-* Launch offer for the paid add-on: 70% off every LocalForm Pro plan, and off every renewal for as long as the subscription runs, until 31 October 2026. The code sits on LocalForm > Pro, a page you only see if you open it, and the existing forms-list pointer mentions it while it lasts. Both disappear on their own once the offer closes, both disappear the moment Pro is installed, and `localform_show_promotions` still removes them entirely. Nothing in the free plugin is limited, gated or timed by any of it.
-* The question type list in the builder can be searched. Open the type menu on a question and start typing to narrow it down - by the name of the type or by the slug it is called in the docs - then use the arrow keys and Enter to pick one without reaching for the mouse, and Escape to close it again. With fifteen types in the list, and more once an add-on registers its own, this saves scrolling for the one you want.
-* Tidied up the Rating question's settings in the builder: the two scale boxes and the Numbers-or-Stars choice now sit together on one line, instead of the dropdown stretching the full width of the question and towering over the boxes above it.
-* Deleting a response now also deletes anything stored alongside it outside the database - with the File Upload question in LocalForm Pro, that means the uploaded file itself. Previously the response row went and the file stayed on the server for good. The same applies to the retention setting under Settings > Data: expiring responses take their files with them. Nothing changes for a site not using file uploads.
-* Notification emails print a file upload's filename instead of its internal storage reference, so the email reads properly and no longer carries the one identifier that could be used to reach the file directly.
-* Two new extension points for add-ons: `localform_submission_deleted` (a response was removed - clean up what you stored for it) and `localform_email_field_value` (say how your field type's value should read in a notification email). Both documented at docs.localform.dev/developer/hooks.
-
-= 2.3.0 =
-* After your site has collected 25 responses, LocalForm asks once - on its own Forms and Responses screens - whether you would leave a review. "Not now" keeps it quiet for three months, "Don't ask again" for good, and untick LocalForm > Settings > General > "Ask for a review on WordPress.org" and it never asks at all. Nothing is sent anywhere: the plugin never checks whether you reviewed it.
-
-= 2.2.0 =
-* Stronger spam protection. The hidden trap field is no longer the same on every LocalForm site: it is derived from your own site and rotates daily, so a bot that learned to skip it elsewhere does not skip it here. A signed token, handed out when the form loads, shows that the submission came from a browser that actually opened the form rather than from a script posting straight at it. Bot-shaped attempts now count towards a block of their own, so tripping the trap over and over stops working. Nothing changes for the person filling in the form, and forms served from a page cache keep working across the upgrade.
-* Light mode for the form builder: hide the webhook URL, the redirect URL and the custom fields on a form's Settings tab, so the builder shows only what the people writing forms need. Set it per form, or set the default for new forms under LocalForm > Settings > General. Nothing is cleared and nothing stops working - the hidden settings keep doing their job.
-* One switch under LocalForm > Settings > General turns every notification email off site-wide, for a staging site or a quiet period. The per-form email settings are left untouched and resume as they were when you switch it back on.
-* New "Pro" page under LocalForm describing the paid add-on, with one dismissible pointer to it on the forms list. Nothing in the free plugin is limited, gated or disabled by it, both disappear once Pro is installed, and the `localform_show_promotions` filter removes them for good.
-
-= 2.0.0 =
-* The MCP abilities now also describe LocalForm Pro's per-form settings (multiple event dates and multiple event prices) when Pro is active, so an AI assistant can set those too.
-* Minimum requirements raised to WordPress 6.9 and PHP 8.1.
-
-= 1.12.0 =
-* First release on the WordPress.org plugin directory.
-
-= 1.11.0 =
-* Share dialog added to the form builder: copy the link, copy the embed code, or download a QR code for the form.
-
-= 1.10.0 =
-* MCP support added: three WordPress Abilities (list, read, create/update a form) that an AI assistant can call once the MCP Adapter plugin is installed.
-
-= 1.4.0 =
-* Renamed the plugin to LocalForm. Existing forms, submissions, webhook logs and settings are migrated automatically on upgrade.
-* Event details (date, time, location, organizer, price) are now part of the free plugin, with their own settings card in the form builder.
-* Fonts are bundled with the plugin and served from your own domain; the form page no longer requests anything from Google Fonts.
-* All request data is sanitized at the point it is received, before it is shaped, stored or passed to any filter.
-* Per-form colors and fonts are attached to the enqueued stylesheets instead of being printed as inline `<style>` tags.
-* Translations are now delivered through translate.wordpress.org rather than bundled with the plugin.
-* New "Keep my data when the plugin is deleted" setting under Settings > Data, for sites that want their forms and submissions to survive an uninstall.
-* Backup & Restore under Settings > Data: download every form, submission and setting as one JSON file, and restore it here or on another site.
-
-= 0.6.0 =
-* Email notifications: per-form admin notification and registrant confirmation emails with placeholder support.
-* Registration limits: maximum registrations plus open/close date-times, with a configurable closed message.
-* Embedding: `[localform]` shortcode and a LocalForm Gutenberg block to place forms on any page or post.
-* New field types: single choice (radio) and date.
-
-= 0.5.0 =
-* Tag management for organizing forms, with tag filtering in the forms list.
-* Slug field enhancements in the form editor.
-
-= 0.4.0 =
-* Text and image blocks for adding static content to forms.
-* Performance improvements to form resolution and template loading.
-
-= 0.3.0 =
-* Per-form event date and payment price, included in the webhook payload and shown on the form page.
-* Semantic-release based build and packaging pipeline.
-
-= 0.2.0 =
-* Initial public release.
 
 == Upgrade Notice ==
 

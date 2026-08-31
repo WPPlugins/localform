@@ -389,15 +389,27 @@
     // Toggle
     // ---------------------------------------------------------------------
 
+    // The canvas sits behind whichever full-canvas view is open, and comes
+    // back once none is. Derived from what is on screen rather than set by
+    // each view in turn: opening one straight from another would otherwise
+    // leave the canvas showing through, because the view standing down runs
+    // after the view taking over.
+    function syncCanvas() {
+      $canvas.prop(
+        "hidden",
+        $builder.find(".localform-canvas-view").not("[hidden]").length > 0,
+      );
+    }
+
     function setOpen(open) {
       isOpen = open;
       $diagram.prop("hidden", !open);
-      $canvas.prop("hidden", open);
       $toggle
         .toggleClass("is-active", open)
         .attr("aria-pressed", open ? "true" : "false");
 
       if (!open) {
+        syncCanvas();
         return;
       }
 
@@ -408,11 +420,22 @@
         .not(".is-active")
         .trigger("click");
 
+      // Tells the other full-canvas views - the preview, and anything an
+      // add-on has added - to stand down, since they share the canvas slot.
+      $(document).trigger("localform:view:open", ["diagram"]);
+      syncCanvas();
+
       render();
     }
 
     $toggle.on("click", function () {
       setOpen($diagram.prop("hidden"));
+    });
+
+    $(document).on("localform:view:open.ffDiagram", function (e, view) {
+      if (view !== "diagram" && isOpen) {
+        setOpen(false);
+      }
     });
 
     $(document).on("keydown.ffDiagram", function (e) {

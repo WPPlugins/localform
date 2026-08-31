@@ -6,9 +6,13 @@ namespace LocalForm;
  * email, so the event lands in their own calendar straight from the message
  * rather than being copied out of it by hand.
  *
- * Only the event date, time, location and organizer a form already carries
- * go into it; nothing is asked of the registrant that the form did not
- * already ask.
+ * Only what the form already carries goes into it - the dates, the times, the
+ * location, the joining link and the organizer; nothing is asked of the
+ * registrant that the form did not already ask.
+ *
+ * The file holds one VEVENT per occurrence, and a form says what its
+ * occurrences are through `localform_ics_occurrences` - so an event running
+ * over several dates arrives as several entries rather than as its first one.
  */
 class Calendar {
 
@@ -29,13 +33,105 @@ class Calendar {
 	 *                     event date and there is nothing to put in a calendar.
 	 */
 	public static function build( object $form ): ?string {
-		$date = trim( (string) ( $form->event_date ?? '' ) );
-		if ( '' === $date ) {
+		$events = [];
+
+		foreach ( self::occurrences( $form ) as $occurrence ) {
+			$vevent = self::vevent( $form, $occurrence );
+
+			if ( null !== $vevent ) {
+				$events = array_merge( $events, $vevent );
+			}
+		}
+
+		if ( ! $events ) {
 			return null;
 		}
 
+		$lines = array_merge(
+			[
+				'BEGIN:VCALENDAR',
+				'VERSION:2.0',
+				'PRODID:-//LocalForm//LocalForm ' . LOCALFORM_VERSION . '//EN',
+				'CALSCALE:GREGORIAN',
+				// PUBLISH rather than REQUEST: this is an event to add, not an
+				// invitation to accept, and there is no ATTENDEE to reply as.
+				'METHOD:PUBLISH',
+			],
+			$events,
+			[ 'END:VCALENDAR' ]
+		);
+
+		return implode( "\r\n", array_map( [ self::class, 'fold' ], $lines ) ) . "\r\n";
+	}
+
+	/**
+	 * Every occasion the event runs on, soonest first.
+	 *
+	 * Core knows about one: the date, time and end the form itself carries.
+	 * An add-on with a schedule of its own adds the rest.
+	 *
+	 * @return array<int, array<string, string>> Each ['date', 'start_time', 'end_date', 'end_time', 'label', 'key'].
+	 */
+	private static function occurrences( object $form ): array {
+		$date = trim( (string) ( $form->event_date ?? '' ) );
+
+		$occurrences = '' === $date ? [] : [
+			[
+				'date'       => $date,
+				'start_time' => trim( (string) ( $form->event_time ?? '' ) ),
+				'end_date'   => trim( (string) ( $form->event_end_date ?? '' ) ),
+				'end_time'   => trim( (string) ( $form->event_end_time ?? '' ) ),
+				'label'      => '',
+				// Empty on the form's own date, so the entry somebody already
+				// has in their calendar keeps the identifier it was added
+				// under and is updated rather than duplicated.
+				'key'        => '',
+			],
+		];
+
+		/**
+		 * Filters the occasions written into a form's calendar file.
+		 *
+		 * One VEVENT is written per entry. Each is
+		 * ['date' => 'Y-m-d', 'start_time' => 'H:i', 'end_date' => 'Y-m-d',
+		 * 'end_time' => 'H:i', 'label' => string, 'key' => string]; every key
+		 * but `date` may be empty. `label` is appended to the event's title,
+		 * for a session with a name of its own. `key` distinguishes one
+		 * occurrence from another in the calendar entry's identifier and must
+		 * be stable for the occasion it names - a date and time, not a
+		 * position in this list, or a client will duplicate the entry when
+		 * another date is added ahead of it. The form's own date is the one
+		 * entry with an empty key.
+		 *
+		 * A day with no start time is written as an all-day event. An entry
+		 * whose date cannot be read is dropped rather than guessed at.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param array  $occurrences Occasions, soonest first.
+		 * @param object $form        The form record.
+		 */
+		$occurrences = (array) apply_filters( 'localform_ics_occurrences', $occurrences, $form );
+
+		return array_values( array_filter( $occurrences, 'is_array' ) );
+	}
+
+	/**
+	 * One VEVENT, or null when the occasion has no date that can be read.
+	 *
+	 * @param array<string, string> $occurrence One entry from self::occurrences().
+	 * @return string[]|null
+	 */
+	private static function vevent( object $form, array $occurrence ): ?array {
 		$timezone = wp_timezone();
-		$time     = trim( (string) ( $form->event_time ?? '' ) );
+		$date     = trim( (string) ( $occurrence['date'] ?? '' ) );
+		$time     = trim( (string) ( $occurrence['start_time'] ?? '' ) );
+		$end_date = trim( (string) ( $occurrence['end_date'] ?? '' ) );
+		$end_time = trim( (string) ( $occurrence['end_time'] ?? '' ) );
+
+		if ( '' === $date ) {
+			return null;
+		}
 
 		if ( '' !== $time ) {
 			$start = \DateTimeImmutable::createFromFormat( '!Y-m-d H:i', $date . ' ' . $time, $timezone );
@@ -43,21 +139,34 @@ class Calendar {
 				return null;
 			}
 
-			/**
-			 * Filters how many minutes an event runs for in the calendar file.
-			 *
-			 * A form carries one time, so the end has to be assumed. Pro's
-			 * per-date start and end times override this.
-			 *
-			 * @since 2.5.0
-			 *
-			 * @param int    $minutes Event length in minutes.
-			 * @param object $form    The form record.
-			 */
-			$minutes = (int) apply_filters( 'localform_ics_duration_minutes', self::DEFAULT_DURATION_MINUTES, $form );
-			$minutes = max( 1, $minutes );
+			if ( '' !== $end_time || '' !== $end_date ) {
+				// A last day without a finishing time ends at the time it
+				// started, which is what an event running "10:00 each day"
+				// means; a finishing time without a last day ends the same day.
+				$end = \DateTimeImmutable::createFromFormat(
+					'!Y-m-d H:i',
+					( '' !== $end_date ? $end_date : $date ) . ' ' . ( '' !== $end_time ? $end_time : $time ),
+					$timezone
+				);
+			} else {
+				/**
+				 * Filters how many minutes an event runs for in the calendar file.
+				 *
+				 * Only consulted for an occasion with no end of its own: a
+				 * form that says when it finishes is taken at its word.
+				 *
+				 * @since 2.5.0
+				 *
+				 * @param int    $minutes Event length in minutes.
+				 * @param object $form    The form record.
+				 */
+				$minutes = (int) apply_filters( 'localform_ics_duration_minutes', self::DEFAULT_DURATION_MINUTES, $form );
+				$end     = $start->add( new \DateInterval( 'PT' . max( 1, $minutes ) . 'M' ) );
+			}
 
-			$end = $start->add( new \DateInterval( 'PT' . $minutes . 'M' ) );
+			if ( ! $end || $end <= $start ) {
+				return null;
+			}
 
 			// Times are written in UTC rather than against a TZID, because a
 			// TZID has to name a VTIMEZONE block this file does not carry and
@@ -67,29 +176,38 @@ class Calendar {
 			$dtend   = 'DTEND:' . $end->setTimezone( $utc )->format( 'Ymd\THis\Z' );
 		} else {
 			$start = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date, $timezone );
+			$last  = '' !== $end_date
+				? \DateTimeImmutable::createFromFormat( '!Y-m-d', $end_date, $timezone )
+				: $start;
+
 			if ( ! $start ) {
 				return null;
 			}
 
-			// DTEND on an all-day event is exclusive, so it names the day after.
+			if ( ! $last || $last < $start ) {
+				$last = $start;
+			}
+
+			// DTEND on an all-day event is exclusive, so it names the day
+			// after the last one the event runs on.
 			$dtstart = 'DTSTART;VALUE=DATE:' . $start->format( 'Ymd' );
-			$dtend   = 'DTEND;VALUE=DATE:' . $start->add( new \DateInterval( 'P1D' ) )->format( 'Ymd' );
+			$dtend   = 'DTEND;VALUE=DATE:' . $last->add( new \DateInterval( 'P1D' ) )->format( 'Ymd' );
+		}
+
+		$title = (string) ( $form->title ?? '' );
+		$label = trim( (string) ( $occurrence['label'] ?? '' ) );
+
+		if ( '' !== $label ) {
+			$title .= ' - ' . $label;
 		}
 
 		$lines = [
-			'BEGIN:VCALENDAR',
-			'VERSION:2.0',
-			'PRODID:-//LocalForm//LocalForm ' . LOCALFORM_VERSION . '//EN',
-			'CALSCALE:GREGORIAN',
-			// PUBLISH rather than REQUEST: this is an event to add, not an
-			// invitation to accept, and there is no ATTENDEE to reply as.
-			'METHOD:PUBLISH',
 			'BEGIN:VEVENT',
-			'UID:' . self::uid( $form ),
+			'UID:' . self::uid( $form, (string) ( $occurrence['key'] ?? '' ) ),
 			'DTSTAMP:' . gmdate( 'Ymd\THis\Z' ),
 			$dtstart,
 			$dtend,
-			'SUMMARY:' . self::escape( (string) ( $form->title ?? '' ) ),
+			'SUMMARY:' . self::escape( $title ),
 		];
 
 		$description = self::description( $form );
@@ -97,19 +215,24 @@ class Calendar {
 			$lines[] = 'DESCRIPTION:' . self::escape( $description );
 		}
 
-		if ( ! empty( $form->event_location ) ) {
-			$lines[] = 'LOCATION:' . self::escape( (string) $form->event_location );
+		// An online event's joining link is its location, which is where every
+		// calendar client looks for the button that opens the meeting.
+		$location = ! empty( $form->event_location )
+			? (string) $form->event_location
+			: (string) ( $form->event_url ?? '' );
+
+		if ( '' !== $location ) {
+			$lines[] = 'LOCATION:' . self::escape( $location );
 		}
 
-		$url = self::form_url( $form );
+		$url = ! empty( $form->event_url ) ? (string) $form->event_url : self::form_url( $form );
 		if ( '' !== $url ) {
 			$lines[] = 'URL:' . self::escape( $url );
 		}
 
 		$lines[] = 'END:VEVENT';
-		$lines[] = 'END:VCALENDAR';
 
-		return implode( "\r\n", array_map( [ self::class, 'fold' ], $lines ) ) . "\r\n";
+		return $lines;
 	}
 
 	/**
@@ -186,13 +309,16 @@ class Calendar {
 	 * registers twice, or is sent the confirmation again, gets the same
 	 * calendar entry updated instead of a second copy of the event.
 	 */
-	private static function uid( object $form ): string {
+	private static function uid( object $form, string $key = '' ): string {
 		$host = wp_parse_url( home_url(), PHP_URL_HOST );
 		if ( ! is_string( $host ) || '' === $host ) {
 			$host = 'localform.invalid';
 		}
 
-		return 'localform-form-' . (int) ( $form->id ?? 0 ) . '@' . $host;
+		$key = preg_replace( '/[^A-Za-z0-9]+/', '-', $key );
+		$key = trim( (string) $key, '-' );
+
+		return 'localform-form-' . (int) ( $form->id ?? 0 ) . ( '' !== $key ? '-' . $key : '' ) . '@' . $host;
 	}
 
 	/**
@@ -209,6 +335,11 @@ class Calendar {
 		$description = trim( wp_strip_all_tags( (string) ( $form->description ?? '' ) ) );
 		if ( '' !== $description ) {
 			$parts[] = $description;
+		}
+
+		if ( ! empty( $form->event_url ) ) {
+			/* translators: %s: link an online event is joined at */
+			$parts[] = sprintf( __( 'Join online: %s', 'localform' ), $form->event_url );
 		}
 
 		if ( ! empty( $form->event_organizer ) ) {

@@ -60,6 +60,7 @@ $localform_tables = [
 	$wpdb->prefix . 'localform_submissions',
 	$wpdb->prefix . 'localform_webhook_logs',
 	$wpdb->prefix . 'localform_email_logs',
+	$wpdb->prefix . 'localform_spam_log',
 	$wpdb->prefix . 'flowform_forms',
 	$wpdb->prefix . 'flowform_submissions',
 	$wpdb->prefix . 'flowform_webhook_logs',
@@ -75,7 +76,9 @@ foreach ( $localform_tables as $localform_table ) {
 // Delete options.
 delete_option( 'localform_settings' );
 delete_option( 'localform_db_version' );
+delete_option( 'localform_schema_version' );
 delete_option( 'localform_role_version' );
+delete_option( 'localform_export_count' );
 delete_option( 'flowform_settings' );
 delete_option( 'flowform_db_version' );
 

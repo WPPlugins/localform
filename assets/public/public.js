@@ -1,6 +1,60 @@
 (function () {
   "use strict";
 
+  // Fetches a challenge provider's script once per page, whichever form asked
+  // for it first, and hands back the API object it defines. Explicit render
+  // mode: nothing appears anywhere until a form puts a widget on screen.
+  var captchaScripts = {};
+
+  function loadCaptcha(config, callback) {
+    var existing = window[config.global];
+    if (existing && existing.render) {
+      callback(existing);
+      return;
+    }
+
+    var waiters = captchaScripts[config.global];
+    if (waiters) {
+      waiters.push(callback);
+      return;
+    }
+
+    captchaScripts[config.global] = [callback];
+
+    function ready() {
+      var api = window[config.global];
+      var queued = captchaScripts[config.global] || [];
+      captchaScripts[config.global] = [];
+      queued.forEach(function (fn) {
+        fn(api && api.render ? api : null);
+      });
+    }
+
+    var script = document.createElement("script");
+    script.src =
+      config.script +
+      (config.script.indexOf("?") === -1 ? "?" : "&") +
+      "render=explicit";
+    script.async = true;
+    script.defer = true;
+    script.onerror = ready;
+    script.onload = function () {
+      // Both providers define their global as the script runs, but neither
+      // promises it: poll briefly rather than render into nothing.
+      var tries = 0;
+      (function wait() {
+        if ((window[config.global] && window[config.global].render) || tries > 40) {
+          ready();
+          return;
+        }
+        tries++;
+        window.setTimeout(wait, 50);
+      })();
+    };
+
+    document.head.appendChild(script);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     var forms = document.querySelectorAll(".localform-form");
 
@@ -15,6 +69,18 @@
       var token = null;
       var tokenWaiters = [];
       var tokenPending = false;
+
+      // Whether this particular form asks for a token. A form can override
+      // the site setting, so the answer travels on the element rather than in
+      // the page-wide config; markup cached from before that attribute
+      // existed falls back to the site setting.
+      var tokenEnabled = form.hasAttribute("data-bot-token")
+        ? form.getAttribute("data-bot-token") === "1"
+        : !!localform_public.token_enabled;
+
+      // A challenge, if one is ever asked for. Nothing is loaded and nothing
+      // is rendered until a submission comes back saying one is needed.
+      var captcha = { config: null, widgetId: null, token: null, loading: false };
 
       function fetchToken(callback) {
         if (callback) tokenWaiters.push(callback);
@@ -56,7 +122,7 @@
         request.send(data);
       }
 
-      if (localform_public.token_enabled) fetchToken();
+      if (tokenEnabled) fetchToken();
 
       form.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -67,6 +133,7 @@
 
         clearErrors(form);
         messages.className = "localform-messages";
+        setLiveRole(messages, false);
         messages.textContent = "";
         submitButton.disabled = true;
         submitButton.textContent =
@@ -77,7 +144,7 @@
         // folds this into the in-flight request when there is one, and send()
         // runs either way, so a token endpoint that stays down surfaces as a
         // rejection rather than a form that never submits.
-        if (localform_public.token_enabled && !token) {
+        if (tokenEnabled && !token) {
           fetchToken(send);
           return;
         }
@@ -90,6 +157,9 @@
           formData.append("form_id", formId);
           formData.append("nonce", localform_public.nonce);
           if (token) formData.append(localform_public.token_field, token);
+          if (captcha.token && captcha.config) {
+            formData.append(captcha.config.field, captcha.token);
+          }
 
           var request = new XMLHttpRequest();
           request.open("POST", localform_public.ajax_url, true);
@@ -151,12 +221,27 @@
                 if (goToStep) goToStep(0);
                 showSuccess(messages, response.data.message);
                 // Start the clock again for anyone filling the form a second time.
-                if (localform_public.token_enabled) {
+                if (tokenEnabled) {
                   token = null;
                   fetchToken();
                 }
+                // A solved challenge is spent: the next submission from this
+                // page starts over rather than replaying the same token.
+                captcha.token = null;
+                resetCaptcha();
               }
             } else {
+              // The submission was otherwise fine, but this client has to
+              // prove it is a person first. The widget is put on screen now,
+              // and solving it resends what was already filled in.
+              if (
+                response.data &&
+                response.data.code === "captcha_required"
+              ) {
+                showCaptcha(response.data);
+                return;
+              }
+
               if (response.data && response.data.errors) {
                 Object.keys(response.data.errors).forEach(function (fieldName) {
                   var input = form.querySelector(
@@ -226,6 +311,65 @@
           };
 
           request.send(formData);
+        }
+
+        // Put a challenge on screen and, once it is solved, resend what was
+        // already filled in. The provider's script is fetched here and
+        // nowhere else: a visitor who never trips the spam checks never loads
+        // a byte of it.
+        function showCaptcha(data) {
+          var config = captcha.config || data.captcha;
+
+          if (!config || !config.script || !config.site_key) {
+            showError(
+              messages,
+              data.message ||
+                localform_public.error ||
+                "Something went wrong. Please try again.",
+            );
+            return;
+          }
+
+          captcha.config = config;
+          showError(messages, config.message || data.message);
+
+          loadCaptcha(config, function (api) {
+            if (!api) return;
+
+            var slot = form.querySelector(".localform-captcha-slot");
+            if (!slot) return;
+
+            // Already on screen - either rendered here on an earlier attempt,
+            // or printed into the page by a form that challenges every
+            // submission. Either way the answer it holds is spent.
+            if (captcha.widgetId !== null || slot.querySelector("iframe")) {
+              resetCaptcha();
+              return;
+            }
+
+            captcha.widgetId = api.render(slot.appendChild(document.createElement("div")), {
+              sitekey: config.site_key,
+              callback: function (solved) {
+                captcha.token = solved;
+                submitButton.disabled = true;
+                submitButton.textContent =
+                  localform_public.submitting || "Submitting...";
+                send();
+              },
+            });
+          });
+        }
+
+        function resetCaptcha() {
+          var api = captcha.config ? window[captcha.config.global] : null;
+
+          if (!api || !api.reset) return;
+
+          try {
+            api.reset(captcha.widgetId === null ? undefined : captcha.widgetId);
+          } catch (e) {
+            // A widget the provider has already torn down; nothing to reset.
+          }
         }
       });
 
@@ -316,20 +460,32 @@
     // through wp_kses_post on save, or a translated string of our own. Field
     // errors, which are the only messages shaped by what a visitor typed,
     // still go in as text (see clearErrors and the errors loop above).
+    // The messages box is one element reused for progress, success and
+    // failure, so it cannot keep a single live-region role: a rejected
+    // submission is an alert and has to interrupt, while "submitting..." is a
+    // status and must not.
+    function setLiveRole(container, assertive) {
+      container.setAttribute("role", assertive ? "alert" : "status");
+      container.setAttribute("aria-live", assertive ? "assertive" : "polite");
+    }
+
     function showSuccess(container, message) {
       container.classList.add("localform-success");
+      setLiveRole(container, false);
       container.innerHTML = message;
       container.focus();
     }
 
     function showError(container, message) {
       container.classList.add("localform-error");
+      setLiveRole(container, true);
       container.innerHTML = message;
       container.focus();
     }
 
     function showProcessing(container, message) {
       container.className = "localform-messages localform-processing";
+      setLiveRole(container, false);
       container.textContent = message;
     }
 

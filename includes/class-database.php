@@ -10,6 +10,13 @@ class Database {
 	public static function maybe_upgrade(): void {
 		$installed = get_option( 'localform_db_version' );
 		if ( $installed === LOCALFORM_VERSION ) {
+			// The plugin version is unchanged, but a schema step can still be
+			// outstanding: a build that added one without bumping the version,
+			// or an upgrade that did not finish. Before the ledger there was no
+			// way to ask that cheaply and the answer had to wait for the next
+			// release; now it is one option read that stops immediately when
+			// there is nothing to do.
+			self::run_migrations();
 			return;
 		}
 
@@ -117,6 +124,7 @@ class Database {
 		$submissions_table = $wpdb->prefix . LOCALFORM_TABLE_SUBMISSIONS;
 		$webhook_table    = $wpdb->prefix . LOCALFORM_TABLE_WEBHOOK_LOGS;
 		$email_log_table  = $wpdb->prefix . LOCALFORM_TABLE_EMAIL_LOGS;
+		$spam_log_table   = $wpdb->prefix . LOCALFORM_TABLE_SPAM_LOG;
 
 		$sql_forms = "CREATE TABLE {$forms_table} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -134,10 +142,14 @@ class Database {
 			tags longtext,
 			event_date date DEFAULT NULL,
 			event_time varchar(5) DEFAULT NULL,
+			event_end_date date DEFAULT NULL,
+			event_end_time varchar(5) DEFAULT NULL,
+			event_url varchar(500) DEFAULT NULL,
 			event_location varchar(500) DEFAULT NULL,
 			event_organizer varchar(255) DEFAULT NULL,
 			payment_price decimal(10,2) DEFAULT NULL,
 			max_submissions int(10) unsigned DEFAULT NULL,
+			show_places_left tinyint(1) NOT NULL DEFAULT 0,
 			registration_opens datetime DEFAULT NULL,
 			registration_closes datetime DEFAULT NULL,
 			accepting_responses tinyint(1) NOT NULL DEFAULT 1,
@@ -149,6 +161,7 @@ class Database {
 			quiz longtext,
 			redirect_url varchar(500) DEFAULT NULL,
 			light_mode tinyint(1) DEFAULT NULL,
+			security longtext,
 			status varchar(20) NOT NULL DEFAULT 'publish',
 			page_id bigint(20) unsigned DEFAULT NULL,
 			created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -211,96 +224,27 @@ class Database {
 			KEY created_at (created_at)
 		) {$charset_collate};";
 
+		$sql_spam_log = "CREATE TABLE {$spam_log_table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			form_id bigint(20) unsigned DEFAULT NULL,
+			reason varchar(32) NOT NULL,
+			detail varchar(191) DEFAULT NULL,
+			ip_hash char(64) DEFAULT NULL,
+			created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (id),
+			KEY form_id (form_id),
+			KEY reason (reason),
+			KEY ip_hash (ip_hash),
+			KEY created_at (created_at)
+		) {$charset_collate};";
+
 		dbDelta( $sql_forms );
 		dbDelta( $sql_submissions );
 		dbDelta( $sql_webhook );
 		dbDelta( $sql_email_log );
+		dbDelta( $sql_spam_log );
 
-		/*
-		 * Schema maintenance for the plugin's own tables: table names are built
-		 * from the site prefix plus a plugin constant and cannot be passed as
-		 * placeholders, the statements are DDL by definition, and installer
-		 * queries have nothing to cache.
-		 */
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
-
-		// Ensure columns added after the initial release exist.
-		$existing_columns = $wpdb->get_col( $wpdb->prepare(
-			"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
-			DB_NAME,
-			$webhook_table
-		) );
-		$existing_columns = is_array( $existing_columns ) ? array_map( 'strtolower', $existing_columns ) : [];
-
-		if ( ! in_array( 'redirect_url', $existing_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$webhook_table} ADD COLUMN redirect_url varchar(500) DEFAULT NULL AFTER response_body" );
-		}
-		if ( ! in_array( 'client_token', $existing_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$webhook_table} ADD COLUMN client_token varchar(64) DEFAULT NULL AFTER redirect_url" );
-		}
-
-		// Ensure columns added to the forms table after the initial release exist.
-		$existing_form_columns = $wpdb->get_col( $wpdb->prepare(
-			"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
-			DB_NAME,
-			$forms_table
-		) );
-		$existing_form_columns = is_array( $existing_form_columns ) ? array_map( 'strtolower', $existing_form_columns ) : [];
-
-		if ( ! in_array( 'redirect_url', $existing_form_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN redirect_url varchar(500) DEFAULT NULL AFTER notifications" );
-		}
-		// NULL rather than 0: a form that has never chosen follows the global default.
-		if ( ! in_array( 'light_mode', $existing_form_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN light_mode tinyint(1) DEFAULT NULL AFTER redirect_url" );
-		}
-		// Quiz mode's answer-key settings. NULL on every form that predates it,
-		// which Quiz::sanitize_settings() reads as "not a quiz".
-		if ( ! in_array( 'quiz', $existing_form_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN quiz longtext AFTER notifications" );
-		}
-		// The accepting-responses switch. Existing forms default to 1, which is
-		// what they were doing before the column existed.
-		if ( ! in_array( 'accepting_responses', $existing_form_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN accepting_responses tinyint(1) NOT NULL DEFAULT 1 AFTER registration_closes" );
-		}
-		// Who may fill the form in. 'public' on every existing form, which is
-		// what they were all doing before the column existed.
-		if ( ! in_array( 'access', $existing_form_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN access varchar(20) NOT NULL DEFAULT 'public' AFTER accepting_responses" );
-		}
-		if ( ! in_array( 'access_roles', $existing_form_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN access_roles longtext AFTER access" );
-		}
-		if ( ! in_array( 'access_message', $existing_form_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$forms_table} ADD COLUMN access_message text AFTER access_roles" );
-		}
-
-		// `require_login` was the boolean this three-state column replaced,
-		// between two development builds and never in a release. Carry any
-		// value it holds across rather than silently reopening a form
-		// somebody had already closed, then drop it.
-		if ( in_array( 'require_login', $existing_form_columns, true ) ) {
-			$wpdb->query( "UPDATE {$forms_table} SET access = 'members' WHERE require_login = 1 AND access = 'public'" );
-			$wpdb->query( "ALTER TABLE {$forms_table} DROP COLUMN require_login" );
-		}
-
-		// Who submitted, on a form that requires signing in. 0 means nobody
-		// was signed in - which is every response collected before the column
-		// existed, and every response to a form that stayed public.
-		$existing_submission_columns = $wpdb->get_col( $wpdb->prepare(
-			"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
-			DB_NAME,
-			$submissions_table
-		) );
-		$existing_submission_columns = is_array( $existing_submission_columns ) ? array_map( 'strtolower', $existing_submission_columns ) : [];
-
-		if ( ! in_array( 'user_id', $existing_submission_columns, true ) ) {
-			$wpdb->query( "ALTER TABLE {$submissions_table} ADD COLUMN user_id bigint(20) unsigned NOT NULL DEFAULT 0 AFTER form_id" );
-			$wpdb->query( "ALTER TABLE {$submissions_table} ADD KEY user_id (user_id)" );
-		}
-
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		self::run_migrations();
 
 		// Idempotent, and reached on upgrade as well as on activation - an
 		// existing site never runs the activation hook again.
@@ -308,5 +252,253 @@ class Database {
 		Capabilities::install();
 
 		update_option( 'localform_db_version', LOCALFORM_VERSION );
+	}
+
+	/**
+	 * The option recording how far the schema has been migrated.
+	 *
+	 * Separate from `localform_db_version`, which holds the plugin version and
+	 * is what decides whether an upgrade runs at all. This one counts steps,
+	 * so a step is not re-examined on every release for the rest of the
+	 * plugin's life.
+	 */
+	private const SCHEMA_VERSION_OPTION = 'localform_schema_version';
+
+	/**
+	 * Schema changes that CREATE TABLE alone does not cover, in the order they
+	 * shipped.
+	 *
+	 * dbDelta() above declares the finished shape of every table, which is
+	 * what a fresh install gets. These are for the sites that already had the
+	 * table before a column existed - dbDelta is not reliable enough about
+	 * adding one to be the only thing standing between an existing site and a
+	 * missing column.
+	 *
+	 * Each step is written to be safe to run against a database that already
+	 * has it: the ledger says which have run, and the guards mean a wrong
+	 * answer from the ledger costs nothing. That matters most for the first
+	 * run after this ledger was introduced, where every site is recorded as
+	 * being at step 0 whatever its actual schema, and the whole list runs once
+	 * to find there is nothing to do.
+	 *
+	 * Never renumber or remove an entry - the numbers are what sites have
+	 * recorded. Add to the end.
+	 *
+	 * @return array<int, callable(): void>
+	 */
+	private static function migrations(): array {
+		global $wpdb;
+
+		$forms       = $wpdb->prefix . LOCALFORM_TABLE_FORMS;
+		$submissions = $wpdb->prefix . LOCALFORM_TABLE_SUBMISSIONS;
+		$webhooks    = $wpdb->prefix . LOCALFORM_TABLE_WEBHOOK_LOGS;
+
+		return [
+			// Where a delivery came back pointing, and the token the browser
+			// polls a queued delivery's outcome with.
+			1 => static function () use ( $webhooks ): void {
+				self::add_column( $webhooks, 'redirect_url', 'varchar(500) DEFAULT NULL AFTER response_body' );
+				self::add_column( $webhooks, 'client_token', 'varchar(64) DEFAULT NULL AFTER redirect_url' );
+			},
+
+			// Where to send somebody after they submit this particular form.
+			2 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'redirect_url', 'varchar(500) DEFAULT NULL AFTER notifications' );
+			},
+
+			// NULL rather than 0: a form that has never chosen follows the
+			// global default.
+			3 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'light_mode', 'tinyint(1) DEFAULT NULL AFTER redirect_url' );
+			},
+
+			// Quiz mode's answer-key settings. NULL on every form that
+			// predates it, which Quiz::sanitize_settings() reads as "not a
+			// quiz".
+			4 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'quiz', 'longtext AFTER notifications' );
+			},
+
+			// The accepting-responses switch. Existing forms default to 1,
+			// which is what they were doing before the column existed.
+			5 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'accepting_responses', 'tinyint(1) NOT NULL DEFAULT 1 AFTER registration_closes' );
+			},
+
+			// Who may fill the form in. 'public' on every existing form, which
+			// is what they were all doing before the column existed.
+			6 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'access', "varchar(20) NOT NULL DEFAULT 'public' AFTER accepting_responses" );
+				self::add_column( $forms, 'access_roles', 'longtext AFTER access' );
+				self::add_column( $forms, 'access_message', 'text AFTER access_roles' );
+
+				// `require_login` was the boolean this three-state column
+				// replaced, between two development builds and never in a
+				// release. Carry any value it holds across rather than
+				// silently reopening a form somebody had already closed, then
+				// drop it.
+				if ( self::has_column( $forms, 'require_login' ) ) {
+					// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
+					global $wpdb;
+					$wpdb->query( "UPDATE {$forms} SET access = 'members' WHERE require_login = 1 AND access = 'public'" );
+					$wpdb->query( "ALTER TABLE {$forms} DROP COLUMN require_login" );
+					// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
+					self::forget_columns( $forms );
+				}
+			},
+
+			// Who submitted, on a form that requires signing in. 0 means
+			// nobody was signed in - which is every response collected before
+			// the column existed, and every response to a form that stayed
+			// public.
+			7 => static function () use ( $submissions ): void {
+				if ( self::add_column( $submissions, 'user_id', 'bigint(20) unsigned NOT NULL DEFAULT 0 AFTER form_id' ) ) {
+					self::add_index( $submissions, 'user_id', 'user_id' );
+				}
+			},
+
+			// A form's own spam settings, where it does not follow the
+			// site-wide ones. NULL on every existing form, which
+			// Form::security_overrides() reads as "follow the site".
+			8 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'security', 'longtext AFTER light_mode' );
+			},
+
+			// When the event ends, and where to join it when it is online.
+			// NULL on every existing form, which reads as an event that runs
+			// on one day, for as long as it always did, in one room.
+			9 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'event_end_date', 'date DEFAULT NULL AFTER event_time' );
+				self::add_column( $forms, 'event_end_time', 'varchar(5) DEFAULT NULL AFTER event_end_date' );
+				self::add_column( $forms, 'event_url', 'varchar(500) DEFAULT NULL AFTER event_end_time' );
+			},
+
+			// Whether the form counts down its remaining places out loud. Off
+			// on every existing form, which is what they were all doing.
+			10 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'show_places_left', 'tinyint(1) NOT NULL DEFAULT 0 AFTER max_submissions' );
+			},
+		];
+	}
+
+	/**
+	 * Run whatever schema steps this site has not recorded, then record how
+	 * far it got.
+	 */
+	public static function run_migrations(): void {
+		$migrations = self::migrations();
+		if ( ! $migrations ) {
+			return;
+		}
+
+		$from   = (int) get_option( self::SCHEMA_VERSION_OPTION, 0 );
+		$latest = max( array_keys( $migrations ) );
+
+		if ( $from >= $latest ) {
+			return;
+		}
+
+		// Read the schema as it is now rather than as it was earlier in the
+		// request. Nothing else alters these tables mid-request on a live
+		// site, but a stale answer here is the one mistake in this file that
+		// would silently skip a column a site needs.
+		self::$column_cache = [];
+
+		foreach ( $migrations as $version => $migration ) {
+			if ( $version > $from ) {
+				$migration();
+			}
+		}
+
+		// A migration writes rows with $wpdb directly - it has to, since the
+		// column it is filling in may not have existed when the reading code
+		// was written. Nothing about that goes through Form::save(), so the
+		// object cache is holding whatever the table said beforehand.
+		Form::flush_cache();
+
+		update_option( self::SCHEMA_VERSION_OPTION, $latest );
+	}
+
+	/** @var array<string, string[]> Column names per table, for this request. */
+	private static $column_cache = [];
+
+	/**
+	 * The columns a table currently has, lowercased.
+	 *
+	 * Cached per request: a migration step asks about several columns of the
+	 * same table, and on the run where there is nothing to do that would
+	 * otherwise be one INFORMATION_SCHEMA query per question.
+	 *
+	 * @return string[]
+	 */
+	private static function columns( string $table ): array {
+		global $wpdb;
+
+		if ( isset( self::$column_cache[ $table ] ) ) {
+			return self::$column_cache[ $table ];
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- schema lookup with no core API, cached for the request in self::$column_cache above.
+		$columns = $wpdb->get_col( $wpdb->prepare(
+			'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s',
+			DB_NAME,
+			$table
+		) );
+
+		self::$column_cache[ $table ] = is_array( $columns ) ? array_map( 'strtolower', $columns ) : [];
+
+		return self::$column_cache[ $table ];
+	}
+
+	/** Drop the cached column list for a table whose shape just changed. */
+	private static function forget_columns( string $table ): void {
+		unset( self::$column_cache[ $table ] );
+	}
+
+	private static function has_column( string $table, string $column ): bool {
+		return in_array( strtolower( $column ), self::columns( $table ), true );
+	}
+
+	/**
+	 * Add a column if the table does not already have one by that name.
+	 *
+	 * Table and column names and the definition are plugin constants and
+	 * literals from the ledger above, never anything a request supplied -
+	 * none of them can be passed as a placeholder, and DDL is what these
+	 * statements are for.
+	 *
+	 * @return bool Whether the column was added (false: it was already there).
+	 */
+	private static function add_column( string $table, string $column, string $definition ): bool {
+		global $wpdb;
+
+		if ( self::has_column( $table, $column ) ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$wpdb->query( "ALTER TABLE {$table} ADD COLUMN {$column} {$definition}" );
+		self::forget_columns( $table );
+
+		return true;
+	}
+
+	/** Add an index, unless the table already has one by that name. */
+	private static function add_index( string $table, string $name, string $columns ): void {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$existing = $wpdb->get_col( $wpdb->prepare(
+			'SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s',
+			DB_NAME,
+			$table
+		) );
+
+		if ( is_array( $existing ) && in_array( $name, $existing, true ) ) {
+			return;
+		}
+
+		$wpdb->query( "ALTER TABLE {$table} ADD KEY {$name} ({$columns})" );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, PluginCheck.Security.DirectDB.UnescapedDBParameter
 	}
 }

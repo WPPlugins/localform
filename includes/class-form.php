@@ -62,31 +62,102 @@ class Form {
 		$row->notifications  = json_decode( (string) ( $row->notifications ?? '' ), true ) ?: [];
 		$row->quiz           = json_decode( (string) ( $row->quiz ?? '' ), true ) ?: [];
 		$row->access_roles   = json_decode( (string) ( $row->access_roles ?? '' ), true ) ?: [];
+		$row->security       = json_decode( (string) ( $row->security ?? '' ), true ) ?: [];
 		return $row;
 	}
 
-	public static function get( int $id ): ?object {
-		global $wpdb;
-		$table = self::table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ) );
+	/**
+	 * Object cache group for form records.
+	 *
+	 * Every front-end render of a form reads its row, and a form changes far
+	 * less often than it is read - so on a site with a persistent object cache
+	 * this turns the commonest query the plugin makes into a cache hit. With no
+	 * persistent cache behind it, wp_cache_* is per-request memoization, which
+	 * still saves the repeat lookups a single render does.
+	 */
+	private const CACHE_GROUP = 'localform_forms';
 
-		return $row ? self::hydrate( $row ) : null;
+	/**
+	 * Read a form row through the object cache.
+	 *
+	 * Keys are salted with the group's last-changed stamp rather than deleted
+	 * one by one: any write moves the stamp, so every key derived from the old
+	 * one is unreachable at once. That costs a little cache space until the
+	 * entries expire, and buys not having to know which keys a write should
+	 * have invalidated - the mistake that makes hand-rolled caches serve stale
+	 * rows.
+	 *
+	 * @param string   $key   Cache key, unique within the group before salting.
+	 * @param callable $query Runs on a miss; returns the row or null.
+	 */
+	private static function cached( string $key, callable $query ): ?object {
+		$salted = $key . ':' . wp_cache_get_last_changed( self::CACHE_GROUP );
+		$cached = wp_cache_get( $salted, self::CACHE_GROUP );
+
+		// A form that does not exist is cached too, as the sentinel below: a
+		// page still pointing at a deleted form would otherwise query for it
+		// on every request forever.
+		if ( 'none' === $cached ) {
+			return null;
+		}
+		if ( is_object( $cached ) ) {
+			return $cached;
+		}
+
+		$row = $query();
+		$row = $row ? self::hydrate( $row ) : null;
+
+		wp_cache_set( $salted, $row ?? 'none', self::CACHE_GROUP );
+
+		return $row;
+	}
+
+	/**
+	 * Invalidate every cached form row.
+	 *
+	 * Called by anything that writes to the forms table. Deliberately not
+	 * per-form: a save can change a form's slug or its page, which are what
+	 * two of the three lookups below are keyed on, so the entry to remove is
+	 * not always the one for the id that changed.
+	 */
+	public static function flush_cache(): void {
+		wp_cache_set_last_changed( self::CACHE_GROUP );
+	}
+
+	public static function get( int $id ): ?object {
+		return self::cached(
+			'form:' . $id,
+			static function () use ( $id ) {
+				global $wpdb;
+				$table = self::table();
+
+				return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ) );
+			}
+		);
 	}
 
 	public static function get_by_slug( string $slug ): ?object {
-		global $wpdb;
-		$table = self::table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE slug = %s", $slug ) );
+		return self::cached(
+			'slug:' . $slug,
+			static function () use ( $slug ) {
+				global $wpdb;
+				$table = self::table();
 
-		return $row ? self::hydrate( $row ) : null;
+				return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE slug = %s", $slug ) );
+			}
+		);
 	}
 
 	public static function get_by_page_id( int $page_id ): ?object {
-		global $wpdb;
-		$table = self::table();
-		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE page_id = %d", $page_id ) );
+		return self::cached(
+			'page:' . $page_id,
+			static function () use ( $page_id ) {
+				global $wpdb;
+				$table = self::table();
 
-		return $row ? self::hydrate( $row ) : null;
+				return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE page_id = %d", $page_id ) );
+			}
+		);
 	}
 
 	public static function all( array $args = [] ): array {
@@ -133,11 +204,25 @@ class Form {
 		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
 	}
 
-	public static function save( array $data, ?int $id = null ): int {
-		global $wpdb;
-		$table = self::table();
+	/**
+	 * Reduce arbitrary form data to the columns the forms table actually has,
+	 * each value sanitized the way its own column expects it.
+	 *
+	 * Split out of save() so a caller that wants a sanitized form without
+	 * storing one reads the same rules rather than a second copy of them that
+	 * can drift. The builder's preview is that caller: it renders unsaved
+	 * edits through the front-end renderer a visitor gets, so what it sanitizes
+	 * has to be what save() would have sanitized. Nothing here touches the
+	 * database or throws - the requirements that only apply to a row about to
+	 * be written (a title, a slug nobody else holds) stay in save().
+	 *
+	 * @param array $data Raw form data.
+	 * @return array Column name => sanitized value, JSON-encoded where the column holds JSON.
+	 */
+	public static function sanitize_columns( array $data ): array {
+		$event_end = self::sanitize_event_end( $data );
 
-		$fields = [
+		return [
 			'title'             => sanitize_text_field( $data['title'] ?? '' ),
 			'description'       => wp_kses_post( $data['description'] ?? '' ),
 			'slug'              => sanitize_title( $data['slug'] ?? '' ),
@@ -152,10 +237,14 @@ class Form {
 			'tags'              => wp_json_encode( self::sanitize_tags( (array) ( $data['tags'] ?? [] ) ) ),
 			'event_date'        => ! empty( $data['event_date'] ) ? sanitize_text_field( $data['event_date'] ) : null,
 			'event_time'        => ! empty( $data['event_time'] ) ? sanitize_text_field( $data['event_time'] ) : null,
+			'event_end_date'    => $event_end['date'],
+			'event_end_time'    => $event_end['time'],
+			'event_url'         => ! empty( $data['event_url'] ) ? esc_url_raw( $data['event_url'] ) : null,
 			'event_location'    => ! empty( $data['event_location'] ) ? sanitize_text_field( $data['event_location'] ) : null,
 			'event_organizer'   => ! empty( $data['event_organizer'] ) ? sanitize_text_field( $data['event_organizer'] ) : null,
 			'payment_price'     => isset( $data['payment_price'] ) && is_numeric( $data['payment_price'] ) ? (float) $data['payment_price'] : null,
 			'max_submissions'   => ! empty( $data['max_submissions'] ) && (int) $data['max_submissions'] > 0 ? (int) $data['max_submissions'] : null,
+			'show_places_left'  => isset( $data['show_places_left'] ) ? (int) (bool) $data['show_places_left'] : 0,
 			'registration_opens'  => self::sanitize_datetime( $data['registration_opens'] ?? '' ),
 			'registration_closes' => self::sanitize_datetime( $data['registration_closes'] ?? '' ),
 			// Absent means yes: a form built by an import, a template or an
@@ -169,11 +258,50 @@ class Form {
 			'closed_message'    => wp_kses_post( $data['closed_message'] ?? '' ),
 			'notifications'     => wp_json_encode( self::sanitize_notifications( (array) ( $data['notifications'] ?? [] ) ) ),
 			'quiz'              => wp_json_encode( Quiz::sanitize_settings( $data['quiz'] ?? [] ) ),
+			'security'          => wp_json_encode( self::sanitize_security( $data['security'] ?? [] ) ),
 			'redirect_url'      => ! empty( $data['redirect_url'] ) ? esc_url_raw( $data['redirect_url'] ) : null,
 			// NULL means "no choice made": the form follows the global default.
 			'light_mode'        => ( ! isset( $data['light_mode'] ) || '' === $data['light_mode'] ) ? null : (int) (bool) $data['light_mode'],
 			'status'            => in_array( $data['status'] ?? '', [ 'publish', 'draft' ], true ) ? $data['status'] : 'publish',
 		];
+	}
+
+	/**
+	 * A form object built from data that was never saved.
+	 *
+	 * Shaped exactly like a row read back through get(): the same columns,
+	 * sanitized by the same rules, with the JSON ones decoded again. That is
+	 * what lets the builder's preview hand unsaved edits straight to
+	 * Frontend::render_form() and get back what a visitor would see, instead of
+	 * a second renderer that would have to be kept in step with the real one.
+	 *
+	 * @param array $data Raw form data, as save() takes it.
+	 * @param int   $id   The form's ID if it already exists, 0 while it is being created.
+	 */
+	public static function from_data( array $data, int $id = 0 ): object {
+		$row = (object) self::sanitize_columns( $data );
+
+		$row->id      = $id;
+		$row->page_id = 0;
+
+		// The page is the one thing a preview cannot derive from the builder:
+		// it belongs to the saved form, and the renderer uses it to work out
+		// where a sign-in link should return somebody to.
+		if ( $id ) {
+			$saved = self::get( $id );
+			if ( $saved ) {
+				$row->page_id = (int) $saved->page_id;
+			}
+		}
+
+		return self::hydrate( $row );
+	}
+
+	public static function save( array $data, ?int $id = null ): int {
+		global $wpdb;
+		$table = self::table();
+
+		$fields = self::sanitize_columns( $data );
 
 		if ( empty( $fields['title'] ) ) {
 			throw new \Exception( esc_html__( 'Form title is required.', 'localform' ) );
@@ -205,6 +333,7 @@ class Form {
 			// any of them makes the cached one wrong, and correcting a key is
 			// exactly when someone goes to look at the summary again.
 			Response_Summary::invalidate( $id );
+			self::flush_cache();
 
 			return $id;
 		}
@@ -213,6 +342,12 @@ class Form {
 		if ( false === $result || ! $wpdb->insert_id ) {
 			throw new \Exception( esc_html__( 'Failed to save the form in the database.', 'localform' ) );
 		}
+
+		// An insert as much as an update: get_by_slug() caches the miss for a
+		// slug that did not resolve, and a newly created form is exactly a
+		// slug that has just started resolving.
+		self::flush_cache();
+
 		return (int) $wpdb->insert_id;
 	}
 
@@ -237,10 +372,14 @@ class Form {
 			'show_event_card'   => isset( $form->show_event_card ) ? (bool) $form->show_event_card : true,
 			'event_date'        => $form->event_date,
 			'event_time'        => $form->event_time ?? null,
+			'event_end_date'    => $form->event_end_date ?? null,
+			'event_end_time'    => $form->event_end_time ?? null,
+			'event_url'         => $form->event_url ?? null,
 			'event_location'    => $form->event_location ?? null,
 			'event_organizer'   => $form->event_organizer ?? null,
 			'payment_price'     => $form->payment_price,
 			'max_submissions'   => $form->max_submissions ?? null,
+			'show_places_left'  => ! empty( $form->show_places_left ),
 			'registration_opens'  => $form->registration_opens ?? '',
 			'registration_closes' => $form->registration_closes ?? '',
 			'accepting_responses' => ! isset( $form->accepting_responses ) || (bool) $form->accepting_responses,
@@ -250,6 +389,7 @@ class Form {
 			'closed_message'    => $form->closed_message ?? '',
 			'notifications'     => $form->notifications ?? [],
 			'quiz'              => $form->quiz ?? [],
+			'security'          => $form->security ?? [],
 			'redirect_url'      => $form->redirect_url ?? '',
 			'light_mode'        => $form->light_mode ?? null,
 			'status'            => 'draft',
@@ -293,6 +433,7 @@ class Form {
 		$webhook_table     = $wpdb->prefix . LOCALFORM_TABLE_WEBHOOK_LOGS;
 
 		$wpdb->delete( $submissions_table, [ 'form_id' => $id ], [ '%d' ] );
+		Submission::flush_cache();
 		$wpdb->delete( $webhook_table, [ 'form_id' => $id ], [ '%d' ] );
 
 		/**
@@ -305,6 +446,8 @@ class Form {
 		 *
 		 * @param int $id The deleted form's ID.
 		 */
+		self::flush_cache();
+
 		do_action( 'localform_form_deleted', $id );
 
 		return true;
@@ -314,6 +457,7 @@ class Form {
 		global $wpdb;
 		$table = self::table();
 		$wpdb->update( $table, [ 'page_id' => $page_id ], [ 'id' => $form_id ] );
+		self::flush_cache();
 	}
 
 	public static function sanitize_custom_fields( array $custom_fields ): array {
@@ -373,6 +517,170 @@ class Form {
 		$choice = $form->light_mode ?? null;
 
 		return null === $choice ? Settings::default_light_mode() : (bool) $choice;
+	}
+
+	/**
+	 * When an event ends, kept only where it says something.
+	 *
+	 * An end that is not after the start describes no event at all, and one
+	 * without a start has nothing to be the end of - both are dropped rather
+	 * than stored to confuse the calendar file and the listing later. An end
+	 * time on the event's own day is only meaningful once there is a start
+	 * time for it to run to.
+	 *
+	 * @param array $data Raw form data.
+	 * @return array{date: string|null, time: string|null}
+	 */
+	private static function sanitize_event_end( array $data ): array {
+		$start_date = self::sanitize_event_date( (string) ( $data['event_date'] ?? '' ) );
+		$start_time = self::sanitize_event_time( (string) ( $data['event_time'] ?? '' ) );
+
+		if ( '' === $start_date ) {
+			return [ 'date' => null, 'time' => null ];
+		}
+
+		$end_date = self::sanitize_event_date( (string) ( $data['event_end_date'] ?? '' ) );
+		$end_time = self::sanitize_event_time( (string) ( $data['event_end_time'] ?? '' ) );
+
+		// An end before the start is the commonest typo here, and the one that
+		// would otherwise reach an .ics file as an event of negative length.
+		if ( '' !== $end_date && $end_date < $start_date ) {
+			$end_date = '';
+		}
+
+		$last_day = '' !== $end_date ? $end_date : $start_date;
+
+		if ( $last_day === $start_date && ( '' === $start_time || $end_time <= $start_time ) ) {
+			$end_time = '';
+		}
+
+		// A last day that is the first day, with no time to distinguish it,
+		// says only that the event ends when it ends.
+		if ( $end_date === $start_date ) {
+			$end_date = '';
+		}
+
+		return [
+			'date' => '' !== $end_date ? $end_date : null,
+			'time' => '' !== $end_time ? $end_time : null,
+		];
+	}
+
+	/** A "Y-m-d" date, or '' when absent or not a real day. */
+	private static function sanitize_event_date( string $value ): string {
+		$value = trim( sanitize_text_field( $value ) );
+
+		if ( ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m ) ) {
+			return '';
+		}
+
+		return checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ? $value : '';
+	}
+
+	/** An "H:i" 24-hour time, or '' when absent or invalid. */
+	private static function sanitize_event_time( string $value ): string {
+		$value = trim( sanitize_text_field( $value ) );
+
+		return preg_match( '/^([01]\d|2[0-3]):([0-5]\d)/', $value, $m ) ? $m[1] . ':' . $m[2] : '';
+	}
+
+	/**
+	 * When the event runs, split into the day it starts on and everything
+	 * else the form says about when - a time, an end time, a last day.
+	 *
+	 * Two parts rather than one string because the front end sets the date in
+	 * bold and the rest beside it, while an email, a calendar file and the
+	 * structured data want the whole thing as one line.
+	 *
+	 * @return array{date: string, rest: string}
+	 */
+	public static function event_when_parts( object $form ): array {
+		$parts = [ 'date' => '', 'rest' => '' ];
+		$start = trim( (string) ( $form->event_date ?? '' ) );
+
+		if ( '' === $start ) {
+			return $parts;
+		}
+
+		$format         = get_option( 'date_format' );
+		$parts['date']  = mysql2date( $format, $start );
+		$start_time     = trim( (string) ( $form->event_time ?? '' ) );
+		$end_date       = trim( (string) ( $form->event_end_date ?? '' ) );
+		$end_time       = trim( (string) ( $form->event_end_time ?? '' ) );
+		$rest           = '' !== $start_time ? self::format_time( $start_time ) : '';
+
+		if ( '' !== $end_date && $end_date !== $start ) {
+			// A span of days reads as one range, so the last day carries its
+			// own time rather than the two times running together.
+			$rest .= ( '' !== $rest ? ' ' : '' ) . '– ' . mysql2date( $format, $end_date );
+
+			if ( '' !== $end_time ) {
+				$rest .= ' ' . self::format_time( $end_time );
+			}
+		} elseif ( '' !== $end_time ) {
+			$rest .= '–' . self::format_time( $end_time );
+		}
+
+		$parts['rest'] = $rest;
+
+		return $parts;
+	}
+
+	/**
+	 * When the event runs, as one line of plain text.
+	 */
+	public static function format_event_when( object $form ): string {
+		$parts = self::event_when_parts( $form );
+
+		return trim( $parts['date'] . ' ' . $parts['rest'] );
+	}
+
+	/**
+	 * How many places are left on a form, or null when it is not counting.
+	 *
+	 * A form with no maximum has no number to report, and one in
+	 * webhook-only mode has no local count to work it out from - the same
+	 * blind spot is_accepting() has, and for the same reason.
+	 *
+	 * Never negative: a form that went over its maximum (a race between two
+	 * submissions, an administrator adding a response by hand) has no places
+	 * left, which is what 0 says.
+	 */
+	public static function places_left( object $form ): ?int {
+		$max = (int) ( $form->max_submissions ?? 0 );
+
+		if ( $max <= 0 || empty( $form->save_submissions ) ) {
+			return null;
+		}
+
+		$left = $max - Submission::count_by_form( (int) ( $form->id ?? 0 ) );
+
+		/**
+		 * Filters how many places a form has left.
+		 *
+		 * Core counts stored responses against the maximum, which is the
+		 * right number until an add-on knows better - one booking that is
+		 * four people, a response that has not been paid for, somebody on a
+		 * waiting list who holds no place. Return null to say nothing at all.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param int|null $left How many places are left.
+		 * @param object   $form The form record.
+		 */
+		$left = apply_filters( 'localform_places_left', max( 0, $left ), $form );
+
+		return null === $left ? null : max( 0, (int) $left );
+	}
+
+	/**
+	 * Whether this form says out loud how many places are left.
+	 *
+	 * Off unless asked for: on an event with two hundred seats and three
+	 * registrations, counting down in public advertises how empty it is.
+	 */
+	public static function shows_places_left( object $form ): bool {
+		return ! empty( $form->show_places_left ) && null !== self::places_left( $form );
 	}
 
 	/**
@@ -648,6 +956,8 @@ class Form {
 			[ '%d' ]
 		);
 
+		self::flush_cache();
+
 		return false !== $updated;
 	}
 
@@ -844,6 +1154,15 @@ class Form {
 				'order'       => $order++,
 			];
 
+			// A per-field cap on how much can be typed in. Absent (or 0) means
+			// the type's own default from Security::field_max_length().
+			if ( in_array( $type, [ 'text', 'textarea', 'email', 'phone' ], true ) ) {
+				$max_length = isset( $field['max_length'] ) ? (int) $field['max_length'] : 0;
+				if ( $max_length > 0 ) {
+					$clean['max_length'] = min( 100000, $max_length );
+				}
+			}
+
 			if ( 'number' === $type ) {
 				$min = $field['min_value'] ?? '';
 				$max = $field['max_value'] ?? '';
@@ -891,6 +1210,62 @@ class Form {
 		usort( $sanitized, fn( $a, $b ) => $a['order'] <=> $b['order'] );
 
 		return $sanitized;
+	}
+
+	/**
+	 * Sanitize a form's own security overrides.
+	 *
+	 * Stored whole or not at all: the builder's switch is "use this form's own
+	 * settings", and when it is off nothing here is kept, so a form that has
+	 * never been given overrides is indistinguishable from one whose overrides
+	 * were switched back off. That is deliberate - a half-stored override set
+	 * is the kind of state nobody can reason about from the screen.
+	 *
+	 * @param mixed $input Raw override input.
+	 * @return array Sanitized overrides, or an empty array for "follow the site".
+	 */
+	public static function sanitize_security( $input ): array {
+		$input = (array) $input;
+
+		if ( empty( $input['override'] ) ) {
+			return [];
+		}
+
+		$clean = [
+			'override'                => 1,
+			'enable_honeypot'         => ! empty( $input['enable_honeypot'] ) ? 1 : 0,
+			'enable_bot_token'        => ! empty( $input['enable_bot_token'] ) ? 1 : 0,
+			'min_fill_seconds'        => max( 0, min( 600, (int) ( $input['min_fill_seconds'] ?? 3 ) ) ),
+			'rate_limit_enabled'      => ! empty( $input['rate_limit_enabled'] ) ? 1 : 0,
+			'rate_limit_max_attempts' => max( 1, (int) ( $input['rate_limit_max_attempts'] ?? 10 ) ),
+			'rate_limit_window'       => max( 60, (int) ( $input['rate_limit_window'] ?? 3600 ) ),
+			'duplicate_check_enabled' => ! empty( $input['duplicate_check_enabled'] ) ? 1 : 0,
+			'duplicate_check_window'  => max( 30, (int) ( $input['duplicate_check_window'] ?? 300 ) ),
+			'content_filter_enabled'  => ! empty( $input['content_filter_enabled'] ) ? 1 : 0,
+			'max_links'               => max( 0, (int) ( $input['max_links'] ?? 5 ) ),
+			'captcha_mode'            => in_array( $input['captcha_mode'] ?? '', [ 'off', 'escalate', 'always' ], true ) ? $input['captcha_mode'] : 'off',
+		];
+
+		return $clean;
+	}
+
+	/**
+	 * The security settings a form overrides, or an empty array when it
+	 * follows the site-wide ones.
+	 *
+	 * @param object|null $form Form record.
+	 * @return array Overrides, keyed as the settings array is.
+	 */
+	public static function security_overrides( ?object $form ): array {
+		$security = (array) ( $form->security ?? [] );
+
+		if ( empty( $security['override'] ) ) {
+			return [];
+		}
+
+		unset( $security['override'] );
+
+		return $security;
 	}
 
 	public static function allowed_field_types(): array {

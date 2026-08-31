@@ -407,6 +407,22 @@ class Abilities {
 					'description' => __( 'H:i.', 'localform' ),
 				],
 				'event_location'      => [ 'type' => 'string' ],
+				'show_places_left'    => [
+					'type'        => 'boolean',
+					'description' => __( 'Print "12 places left" with the event facts, counting down as registrations arrive. Needs max_submissions; off by default.', 'localform' ),
+				],
+				'event_end_date'      => [
+					'type'        => 'string',
+					'description' => __( 'Y-m-d, for an event running over more than one day. Dropped when it is before event_date.', 'localform' ),
+				],
+				'event_end_time'      => [
+					'type'        => 'string',
+					'description' => __( 'H:i. On the event\'s own day it is kept only when there is an event_time before it.', 'localform' ),
+				],
+				'event_url'           => [
+					'type'        => 'string',
+					'description' => __( 'Where an online event is joined. Sent to registrants in their confirmation and calendar file, never shown on the public form page.', 'localform' ),
+				],
 				'event_organizer'     => [ 'type' => 'string' ],
 				'payment_price'       => [
 					'type'        => 'number',

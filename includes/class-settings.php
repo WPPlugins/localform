@@ -265,11 +265,13 @@ class Settings {
 		if ( $section === 'security' ) {
 			$existing['enable_honeypot']         = ! empty( $input['enable_honeypot'] ) ? 1 : 0;
 			$existing['enable_bot_token']        = ! empty( $input['enable_bot_token'] ) ? 1 : 0;
+			$existing['min_fill_seconds']        = isset( $input['min_fill_seconds'] ) ? max( 0, min( 600, (int) $input['min_fill_seconds'] ) ) : 3;
 			$existing['rate_limit_enabled']      = ! empty( $input['rate_limit_enabled'] ) ? 1 : 0;
 			$existing['rate_limit_max_attempts'] = isset( $input['rate_limit_max_attempts'] ) ? max( 1, (int) $input['rate_limit_max_attempts'] ) : 10;
 			$existing['rate_limit_window']       = isset( $input['rate_limit_window'] ) ? max( 60, (int) $input['rate_limit_window'] ) : 3600;
 			$existing['duplicate_check_enabled'] = ! empty( $input['duplicate_check_enabled'] ) ? 1 : 0;
 			$existing['duplicate_check_window']  = isset( $input['duplicate_check_window'] ) ? max( 30, (int) $input['duplicate_check_window'] ) : 300;
+			$existing                            = array_merge( $existing, self::sanitize_spam_settings( $input ) );
 			return $existing;
 		}
 
@@ -284,6 +286,15 @@ class Settings {
 			}
 			if ( isset( $input['review_requests_enabled'] ) ) {
 				$existing['review_requests_enabled'] = ! empty( $input['review_requests_enabled'] ) ? 1 : 0;
+			}
+			if ( isset( $input['credit_enabled'] ) ) {
+				$existing['credit_enabled'] = ! empty( $input['credit_enabled'] ) ? 1 : 0;
+			}
+			// Same trick, one level down: the checkbox list posts a `_submitted`
+			// marker so that clearing every box is stored as every feature off,
+			// not mistaken for a page that never showed the list.
+			if ( isset( $input['builder_features']['_submitted'] ) ) {
+				$existing['builder_features'] = Builder_Features::sanitize( $input['builder_features'] );
 			}
 			$existing['role_caps'] = self::sanitize_role_caps( $input['role_caps'] ?? [] );
 			return $existing;
@@ -338,6 +349,8 @@ class Settings {
 		$output['rate_limit_window']       = isset( $input['rate_limit_window'] ) ? max( 60, (int) $input['rate_limit_window'] ) : 3600;
 		$output['duplicate_check_enabled'] = ! empty( $input['duplicate_check_enabled'] ) ? 1 : 0;
 		$output['duplicate_check_window']  = isset( $input['duplicate_check_window'] ) ? max( 30, (int) $input['duplicate_check_window'] ) : 300;
+		$output['min_fill_seconds']        = isset( $input['min_fill_seconds'] ) ? max( 0, min( 600, (int) $input['min_fill_seconds'] ) ) : 3;
+		$output                            = array_merge( $output, self::sanitize_spam_settings( $input ) );
 		$output['footer_enabled']          = ! empty( $input['footer_enabled'] ) ? 1 : 0;
 		$output['footer_text']             = wp_kses_post( $input['footer_text'] ?? '' );
 
@@ -355,6 +368,53 @@ class Settings {
 	 *
 	 * @param array $settings Settings as they appeared in the backup file.
 	 */
+	/**
+	 * The content-filter, challenge and log settings from the Security screen.
+	 *
+	 * Split out because sanitize() validates them in two places - a normal
+	 * per-section save and the legacy whole-option save a restore goes
+	 * through - and one copy of these rules is easier to trust than two.
+	 *
+	 * The blocklists are stored as the multi-line text they are entered as,
+	 * with the lines themselves cleaned up; Spam_Filter::lines() is what turns
+	 * one into a list. The challenge keys are the site owner's own credentials
+	 * for a third-party service, so they are stored as given rather than run
+	 * through a formatter that might mangle them.
+	 *
+	 * @param array $input Raw settings input.
+	 * @return array Sanitized keys, to merge over the stored settings.
+	 */
+	private static function sanitize_spam_settings( array $input ): array {
+		$clean = [
+			'content_filter_enabled' => ! empty( $input['content_filter_enabled'] ) ? 1 : 0,
+			'max_links'              => isset( $input['max_links'] ) ? max( 0, (int) $input['max_links'] ) : 5,
+			'blocked_words'          => self::sanitize_lines( $input['blocked_words'] ?? '' ),
+			'blocked_email_domains'  => self::sanitize_lines( $input['blocked_email_domains'] ?? '' ),
+			'blocked_ips'            => self::sanitize_lines( $input['blocked_ips'] ?? '' ),
+			'captcha_provider'       => in_array( $input['captcha_provider'] ?? '', array_keys( Captcha::providers() ), true ) ? $input['captcha_provider'] : '',
+			'captcha_site_key'       => sanitize_text_field( $input['captcha_site_key'] ?? '' ),
+			'captcha_secret_key'     => sanitize_text_field( $input['captcha_secret_key'] ?? '' ),
+			'captcha_mode'           => in_array( $input['captcha_mode'] ?? '', [ 'off', 'escalate', 'always' ], true ) ? $input['captcha_mode'] : 'off',
+			'captcha_escalate_after' => isset( $input['captcha_escalate_after'] ) ? max( 1, (int) $input['captcha_escalate_after'] ) : 2,
+			'spam_log_enabled'       => ! empty( $input['spam_log_enabled'] ) ? 1 : 0,
+			'spam_log_retention_days' => isset( $input['spam_log_retention_days'] ) ? max( 1, (int) $input['spam_log_retention_days'] ) : 30,
+		];
+
+		return $clean;
+	}
+
+	/**
+	 * Clean a multi-line blocklist: one trimmed, plain-text entry per line,
+	 * with the blanks dropped.
+	 *
+	 * @param mixed $value Raw textarea value.
+	 */
+	private static function sanitize_lines( $value ): string {
+		$lines = Spam_Filter::lines( is_string( $value ) ? $value : '' );
+
+		return implode( "\n", array_map( 'sanitize_text_field', $lines ) );
+	}
+
 	/**
 	 * Which roles were granted which LocalForm capabilities.
 	 *
@@ -472,6 +532,56 @@ class Settings {
 		return '' !== $currency ? $currency : '€';
 	}
 
+	/**
+	 * The same currency as an ISO 4217 code, for the places a machine reads
+	 * rather than a person - the structured data on a form page, say.
+	 *
+	 * The setting itself is whatever symbol a site wants printed in front of
+	 * its prices, which is the right thing to ask for and the wrong thing to
+	 * hand a search engine. A symbol that names one currency is translated; an
+	 * ambiguous one ("kr" is three countries) returns nothing rather than a
+	 * guess, and the price is left unpublished instead of published wrong.
+	 *
+	 * @return string An ISO 4217 code, or '' when the symbol does not name one.
+	 */
+	public static function get_currency_code(): string {
+		$currency = trim( self::get_currency() );
+
+		if ( preg_match( '/^[A-Za-z]{3}$/', $currency ) ) {
+			$code = strtoupper( $currency );
+		} else {
+			$known = [
+				'€'  => 'EUR',
+				'$'  => 'USD',
+				'£'  => 'GBP',
+				'¥'  => 'JPY',
+				'₹'  => 'INR',
+				'R$' => 'BRL',
+				'zł' => 'PLN',
+				'Kč' => 'CZK',
+				'₺'  => 'TRY',
+				'₽'  => 'RUB',
+				'₩'  => 'KRW',
+			];
+
+			$code = $known[ $currency ] ?? '';
+		}
+
+		/**
+		 * Filters the ISO 4217 code the site's currency symbol stands for.
+		 *
+		 * For a symbol several countries share, or one this list does not
+		 * know: return the three-letter code and the price is published with
+		 * it. An empty string leaves the price unpublished.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param string $code     ISO 4217 code, or '' when unknown.
+		 * @param string $currency The currency symbol as the site set it.
+		 */
+		return (string) apply_filters( 'localform_currency_code', $code, $currency );
+	}
+
 	public static function get_default_success_message(): string {
 		$settings = self::get_settings();
 		$msg      = $settings['default_success_message'] ?? '';
@@ -496,6 +606,21 @@ class Settings {
 	 * nothing else about the plugin changes either way - see
 	 * `LocalForm\Review_Request`.
 	 */
+	/**
+	 * Whether this site has asked to credit the plugin under its forms.
+	 *
+	 * Off unless somebody said otherwise, which is the opposite way round
+	 * from `review_requests_enabled()` below: that one asks the site's own
+	 * administrator something on the site's own screens, and this one puts a
+	 * link on pages the public reads. A missing setting is a site that has
+	 * never been asked, and a site that has never been asked has not agreed.
+	 */
+	public static function credit_enabled(): bool {
+		$settings = self::get_settings();
+
+		return ! empty( $settings['credit_enabled'] );
+	}
+
 	public static function review_requests_enabled(): bool {
 		$settings = self::get_settings();
 		return ! isset( $settings['review_requests_enabled'] ) || ! empty( $settings['review_requests_enabled'] );

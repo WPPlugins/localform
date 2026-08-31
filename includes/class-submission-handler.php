@@ -57,16 +57,26 @@ class Submission_Handler {
 			wp_send_json_error( [ 'message' => __( 'This form is not configured to save submissions or send a webhook.', 'localform' ) ], 500 );
 		}
 
+		// An address on the site's own blocklist never gets as far as being
+		// counted, throttled or parsed: somebody put it there by hand, and
+		// that is the end of the conversation.
+		if ( Spam_Filter::is_blocked_ip() ) {
+			Spam_Log::record( $form_id, 'ip_blocked' );
+			wp_send_json_error( [ 'message' => __( 'Submission rejected.', 'localform' ) ], 403 );
+		}
+
 		// Clients that have already tripped the spam checks repeatedly are
 		// turned away before their input is looked at, so a bot cannot keep
 		// retrying for free - the configurable rate limit below only counts
 		// submissions that were accepted.
 		if ( Security::is_blocked( $form_id ) ) {
+			Spam_Log::record( $form_id, 'blocked' );
 			wp_send_json_error( [ 'message' => __( 'Too many submissions. Please try again later.', 'localform' ) ], 429 );
 		}
 
-		if ( ! Security::verify_honeypot() ) {
+		if ( ! Security::verify_honeypot( $form_id ) ) {
 			Security::record_spam_signal( $form_id );
+			Spam_Log::record( $form_id, 'honeypot' );
 			wp_send_json_error( [ 'message' => __( 'Submission rejected.', 'localform' ) ], 403 );
 		}
 
@@ -90,11 +100,25 @@ class Submission_Handler {
 
 		if ( '' !== $token_error ) {
 			Security::record_spam_signal( $form_id );
+			// 'too_fast' is worth telling apart in the log: it is the one
+			// token failure a real person can produce, on a one-question form
+			// they were already looking at.
+			Spam_Log::record( $form_id, 'too_fast' === $token_error ? 'too_fast' : 'token', 'too_fast' === $token_error ? '' : $token_error );
 			wp_send_json_error( [ 'message' => __( 'Submission rejected.', 'localform' ) ], 403 );
 		}
 
 		if ( Security::is_rate_limited( $form_id ) ) {
+			Spam_Log::record( $form_id, 'rate_limited' );
 			wp_send_json_error( [ 'message' => __( 'Too many submissions. Please try again later.', 'localform' ) ], 429 );
+		}
+
+		// Measured before anything walks the payload: sanitize_request() below
+		// recurses over whatever arrived, so the cheap check has to decide
+		// whether the expensive one runs at all.
+		if ( isset( $_POST['localform'] ) && ! Security::request_within_limits( wp_unslash( $_POST['localform'] ) ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- measured only; nothing here is read as a value.
+			Security::record_spam_signal( $form_id );
+			Spam_Log::record( $form_id, 'too_large' );
+			wp_send_json_error( [ 'message' => __( 'Your submission is too large to accept.', 'localform' ) ], 413 );
 		}
 
 		// Sanitized before it is validated, stored, or passed to the filter
@@ -131,7 +155,50 @@ class Submission_Handler {
 				422
 			);
 		}
+
+		// What arrived, rather than where it came from: the checks above all
+		// pass for a headless browser that opened the form for real.
+		$spam = Spam_Filter::check( $validation['data'], $form_id );
+		if ( $spam ) {
+			Security::record_spam_signal( $form_id );
+			Spam_Log::record( $form_id, $spam['reason'], $spam['detail'] );
+			wp_send_json_error(
+				[
+					'message' => 'links' === $spam['reason']
+						? __( 'Your submission could not be accepted. Please remove some of the links and try again.', 'localform' )
+						: __( 'Your submission could not be accepted.', 'localform' ),
+				],
+				403
+			);
+		}
+
+		// The challenge, when there is one, comes last of the checks: by here
+		// the submission is otherwise complete and valid, so nobody is asked
+		// to solve a puzzle only to be sent back to a field they mistyped.
+		if ( Captcha::is_required( $form_id ) ) {
+			$captcha_token = Captcha::token_from_request( $form_id );
+
+			if ( '' === $captcha_token || ! Captcha::verify( $captcha_token, $form_id ) ) {
+				if ( '' !== $captcha_token ) {
+					// A challenge that was answered wrongly is a signal; being
+					// asked for one in the first place is not.
+					Security::record_spam_signal( $form_id );
+					Spam_Log::record( $form_id, 'captcha' );
+				}
+
+				wp_send_json_error(
+					[
+						'message' => __( 'Please confirm you are human to continue.', 'localform' ),
+						'code'    => 'captcha_required',
+						'captcha' => Captcha::client_config( $form_id ),
+					],
+					403
+				);
+			}
+		}
+
 		if ( Security::is_duplicate( $form_id, $validation['data'] ) ) {
+			Spam_Log::record( $form_id, 'duplicate' );
 			wp_send_json_error( [ 'message' => __( 'This submission has already been received.', 'localform' ) ], 409 );
 		}
 
@@ -168,6 +235,10 @@ class Submission_Handler {
 			'event_date'      => $form->event_date ?: null,
 			'event_time'      => $form->event_time ?: null,
 			'event_location'  => $form->event_location ?: null,
+			'places_left'     => Form::places_left( $form ),
+			'event_end_date'  => $form->event_end_date ?: null,
+			'event_end_time'  => $form->event_end_time ?: null,
+			'event_url'       => $form->event_url ?: null,
 			'event_organizer' => $form->event_organizer ?: null,
 			'payment_price'   => isset( $form->payment_price ) && $form->payment_price !== '' ? (float) $form->payment_price : null,
 				'fields'        => $validation['data'],
@@ -490,6 +561,23 @@ class Submission_Handler {
 				default:
 					$value = sanitize_text_field( $value );
 					break;
+			}
+
+			// One cap over every text answer, whatever the type-specific rules
+			// above did with it. Without this a single request can put
+			// megabytes into a submission row, and every notification email
+			// and webhook delivery then carries it again.
+			if ( ! isset( $errors[ $name ] ) && is_string( $value ) ) {
+				$max_length = Security::field_max_length( $field );
+
+				if ( $max_length > 0 && mb_strlen( $value ) > $max_length ) {
+					$errors[ $name ] = sprintf(
+						/* translators: 1: field label, 2: maximum number of characters */
+						__( '%1$s must be %2$d characters or fewer.', 'localform' ),
+						$field['label'],
+						$max_length
+					);
+				}
 			}
 
 			if ( ! isset( $errors[ $name ] ) ) {

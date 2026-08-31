@@ -2,7 +2,7 @@
 /**
  * Plugin Name: LocalForm - Form Builder for Contact Forms, Surveys & Event Registration
  * Description: Self-hosted form builder for surveys, sign-ups, event registration and quizzes - a Google Forms alternative that keeps every response on your own site, with webhooks to send it anywhere else.
- * Version: 2.6.1
+ * Version: 2.7.0
  * Requires at least: 6.5
  * Requires PHP: 7.4
  * Author: thexerox
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LOCALFORM_VERSION', '2.6.1' );
+define( 'LOCALFORM_VERSION', '2.7.0' );
 define( 'LOCALFORM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_FILE', __FILE__ );
@@ -24,6 +24,7 @@ define( 'LOCALFORM_TABLE_FORMS', 'localform_forms' );
 define( 'LOCALFORM_TABLE_SUBMISSIONS', 'localform_submissions' );
 define( 'LOCALFORM_TABLE_WEBHOOK_LOGS', 'localform_webhook_logs' );
 define( 'LOCALFORM_TABLE_EMAIL_LOGS', 'localform_email_logs' );
+define( 'LOCALFORM_TABLE_SPAM_LOG', 'localform_spam_log' );
 
 /**
  * Fires once LocalForm's own classes are loaded and initialized, before the
@@ -78,6 +79,7 @@ register_activation_hook(
 		LocalForm\Email_Log::schedule_cleanup();
 		LocalForm\Submission::schedule_cleanup();
 		flush_rewrite_rules();
+		LocalForm\Onboarding::schedule_redirect();
 	}
 );
 
@@ -108,11 +110,15 @@ add_action(
 		LocalForm\Database::init();
 		LocalForm\Admin::init();
 		LocalForm\Frontend::init();
+		LocalForm\Structured_Data::init();
 		LocalForm\Submission::init();
 		LocalForm\Submission_Handler::init();
 		LocalForm\Webhook::init();
 		LocalForm\Settings::init();
 		LocalForm\Security::init();
+		LocalForm\Spam_Filter::init();
+		LocalForm\Spam_Log::init();
+		LocalForm\Captcha::init();
 		LocalForm\Page::init();
 		LocalForm\Email::init();
 		LocalForm\Email_Log::init();
@@ -126,6 +132,8 @@ add_action(
 		LocalForm\Submission_Print::init();
 		LocalForm\CLI::init();
 		LocalForm\Review_Request::init();
+		LocalForm\Import_Page::init();
+		LocalForm\Onboarding::init();
 		// Last, so its menu item lands at the bottom of LocalForm's own menu.
 		LocalForm\Promotion::init();
 

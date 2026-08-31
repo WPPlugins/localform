@@ -258,6 +258,43 @@
       );
     }
 
+    // A per-field cap on how much can be typed in. Left empty the field uses
+    // the default for its type, which is what almost every field should do -
+    // this is here for the one answer that has to be short, or the one that
+    // has to be much longer than usual.
+    //
+    // Lives in the card's footer beside Required, so it is only on screen for
+    // the question being worked on. Must stay identical to the PHP renderer,
+    // or a question would change shape the moment its type was switched.
+    function renderMaxLengthControl(fieldId, value) {
+      return (
+        '<label class="localform-maxlength-control" title="' +
+        escapeHtml(
+          localform_admin.strings.max_length_help ||
+            "Characters. Leave empty for the default for this field type.",
+        ) +
+        '"><span>' +
+        escapeHtml(localform_admin.strings.max_length || "Maximum length") +
+        "</span>" +
+        '<input type="number" name="fields[' +
+        fieldId +
+        '][max_length]" value="' +
+        escapeHtml(value ? String(value) : "") +
+        '" min="1" step="1" placeholder="' +
+        escapeHtml(localform_admin.strings.max_length_default || "Default") +
+        '"></label>'
+      );
+    }
+
+    function typeHasMaxLength(type) {
+      return (
+        type === "text" ||
+        type === "textarea" ||
+        type === "email" ||
+        type === "phone"
+      );
+    }
+
     function renderRatingField(fieldId, min, max, style) {
       return (
         '<div class="localform-field-row localform-field-row--rating">' +
@@ -456,7 +493,9 @@
           id +
           '][required]" value="1"> <span>' +
           escapeHtml(localform_admin.strings.required || "Required") +
-          "</span></label></div>" +
+          "</span></label>" +
+          (typeHasMaxLength(type) ? renderMaxLengthControl(id, "") : "") +
+          "</div>" +
           "</div></div>",
       );
 
@@ -845,6 +884,9 @@
         var $range = $body.find(".localform-field-row--range");
         var $rating = $body.find(".localform-field-row--rating");
         var $daterange = $body.find(".localform-field-row--daterange");
+        var $footer = $card.find(".localform-field-footer");
+        var $maxlength = $footer.find(".localform-maxlength-control");
+        var hasMaxLength = typeHasMaxLength(newType);
 
         $card.toggleClass("is-static-block", isStatic);
         $card.toggleClass("is-text-block", isTextBlock);
@@ -901,6 +943,12 @@
           $body.append(renderDateRangeField(fieldId, true));
         } else if (!isDateRange && $daterange.length) {
           $daterange.remove();
+        }
+
+        if (hasMaxLength && !$maxlength.length) {
+          $footer.append(renderMaxLengthControl(fieldId, ""));
+        } else if (!hasMaxLength && $maxlength.length) {
+          $maxlength.remove();
         }
 
         // The answer key looks different for a choice question and a typed
@@ -1045,6 +1093,19 @@
       $quizToggle.on("change", function () {
         $builder.toggleClass("is-quiz-mode", this.checked);
       });
+    }
+
+    // Per-form spam settings. Same bargain as quiz mode above: the fields are
+    // always in the DOM and always post, and Form::sanitize_security() throws
+    // them away unless the override switch is on - so a form switched back to
+    // the site settings keeps what it was given if it is switched on again.
+    var $securityToggle = $builder.find("#localform_security_override");
+    if ($securityToggle.length) {
+      var syncSecurity = function () {
+        $builder.toggleClass("is-security-override", $securityToggle[0].checked);
+      };
+      $securityToggle.on("change", syncSecurity);
+      syncSecurity();
     }
 
     // Access mode. Same bargain as quiz mode above: the role boxes and the
@@ -1251,6 +1312,54 @@
         "localform-section-form-access": "lock",
         "localform-section-notifications": "email-alt",
         "localform-section-custom-fields": "rest-api",
+        "localform-section-quiz": "welcome-learn-more",
+        "localform-section-spam": "shield",
+        // Cards an add-on renders through localform_admin_settings_after_event_card.
+        // Listed here rather than looked up from the add-on, because this map
+        // is only a nicety: anything not named falls back to a generic icon,
+        // so a card from an add-on this does not know about still appears.
+        "localform-section-event-dates": "calendar",
+        "localform-section-event-prices": "tag",
+        "localform-section-group": "groups",
+        "localform-section-payments": "money-alt",
+        "localform-section-waitlist": "clock",
+        "localform-section-scheduled-export": "download",
+      };
+
+      // A flat list of everything on this tab runs to fourteen entries on a
+      // site with the add-on, which is a list you read rather than scan. The
+      // groups are what somebody is actually looking for: what the form is,
+      // what the event is, and what happens to the answers.
+      //
+      // Same shape as the icons above, and the same fallback: a card this
+      // does not know about is listed under "More" rather than dropped, so an
+      // add-on's own card is never invisible for want of an entry here.
+      var navStrings = (localform_admin && localform_admin.strings) || {};
+
+      var sectionGroupOrder = [
+        { key: "form", label: navStrings.settings_group_form || "Form" },
+        { key: "event", label: navStrings.settings_group_event || "Event & booking" },
+        { key: "responses", label: navStrings.settings_group_responses || "Responses" },
+        { key: "more", label: navStrings.settings_group_more || "More" },
+      ];
+
+      var sectionGroups = {
+        "localform-section-general": "form",
+        "localform-section-form-access": "form",
+        "localform-section-quiz": "form",
+        // Webhook metadata rather than anything about the form itself, so it
+        // sits with the other settings about what leaves the site.
+        "localform-section-custom-fields": "responses",
+        "localform-section-event": "event",
+        "localform-section-event-dates": "event",
+        "localform-section-group": "event",
+        "localform-section-event-prices": "event",
+        "localform-section-limits": "event",
+        "localform-section-payments": "event",
+        "localform-section-waitlist": "event",
+        "localform-section-notifications": "responses",
+        "localform-section-scheduled-export": "responses",
+        "localform-section-spam": "responses",
       };
 
       var sections = [];
@@ -1268,6 +1377,7 @@
           id: id,
           label: $h3.text().trim(),
           icon: sectionIcons[id] || "admin-generic",
+          group: sectionGroups[id] || "more",
         });
       });
 
@@ -1281,27 +1391,49 @@
           escapeHtml("Settings sections") +
           '"></nav>',
       );
-      sections.forEach(function (s) {
-        var $item = $(
-          '<button type="button" class="localform-settings-nav-item">' +
-            '<span class="dashicons dashicons-' +
-            s.icon +
-            '"></span>' +
-            '<span class="localform-settings-nav-label">' +
-            escapeHtml(s.label) +
-            "</span>" +
-            "</button>",
-        );
-        $item.on("click", function () {
-          var $target = $("#" + s.id);
-          if (!$target.length) {
-            return;
-          }
-          var top = $target.offset().top - 96 - 16;
-          $("html, body").animate({ scrollTop: Math.max(0, top) }, 220);
+      // Groups in a fixed order; cards within a group in the order the page
+      // has them, so the list still reads down the tab rather than being
+      // sorted twice.
+      sectionGroupOrder.forEach(function (group) {
+        var members = sections.filter(function (s) {
+          return s.group === group.key;
         });
-        s.$item = $item;
-        $nav.append($item);
+
+        if (!members.length) {
+          return;
+        }
+
+        var $heading = $(
+          '<p class="localform-settings-nav-group">' +
+            escapeHtml(group.label) +
+            "</p>",
+        );
+        $nav.append($heading);
+        group.$heading = $heading;
+        group.members = members;
+
+        members.forEach(function (s) {
+          var $item = $(
+            '<button type="button" class="localform-settings-nav-item">' +
+              '<span class="dashicons dashicons-' +
+              s.icon +
+              '"></span>' +
+              '<span class="localform-settings-nav-label">' +
+              escapeHtml(s.label) +
+              "</span>" +
+              "</button>",
+          );
+          $item.on("click", function () {
+            var $target = $("#" + s.id);
+            if (!$target.length) {
+              return;
+            }
+            var top = $target.offset().top - 96 - 16;
+            $("html, body").animate({ scrollTop: Math.max(0, top) }, 220);
+          });
+          s.$item = $item;
+          $nav.append($item);
+        });
       });
 
       // Wrap nav + settings inner in a two-column grid wrapper.
@@ -1329,6 +1461,7 @@
         var first = null;
         var last = null;
         var activeId = null;
+        var visibleCount = 0;
 
         sections.forEach(function (s) {
           var $el = $("#" + s.id);
@@ -1340,6 +1473,7 @@
             return;
           }
 
+          visibleCount++;
           first = first || s.id;
           last = s.id;
 
@@ -1347,6 +1481,14 @@
             activeId = s.id;
           }
         });
+
+        // The nav earns its column only once there is enough to jump between.
+        // The build-time check above counts every card that exists; this one
+        // counts the cards actually on screen, which is the number that moves
+        // when features are switched off site-wide or light mode is flipped.
+        // Below the threshold the wrapper drops to a single column, exactly as
+        // it does on a narrow screen.
+        $wrapper.toggleClass("is-nav-collapsed", visibleCount < 3);
 
         if (atBottom) {
           activeId = last;
@@ -1358,6 +1500,20 @@
 
         sections.forEach(function (s) {
           s.$item.toggleClass("is-active", s.id === activeId);
+        });
+
+        // A heading over nothing is worse than no heading: light mode hides
+        // Custom Fields, and an unlicensed add-on hides every card it drew.
+        sectionGroupOrder.forEach(function (group) {
+          if (!group.$heading) {
+            return;
+          }
+
+          var anyVisible = (group.members || []).some(function (s) {
+            return s.$item.is(":visible");
+          });
+
+          group.$heading.toggle(anyVisible);
         });
       }
 
@@ -1665,7 +1821,9 @@
       return $.Deferred().resolve().promise();
     }
 
-    $sharePanel.on("click", ".localform-share-copy", function () {
+    // Delegated from the builder rather than the panel: the same copy button
+    // appears in the first-save notice, which sits outside the panel.
+    $builder.on("click", ".localform-share-copy", function () {
       var $btn = $(this);
       // attr() rather than data(): jQuery's data() tries to coerce values, and
       // the embed snippet starts with '[' - it must stay the literal string.

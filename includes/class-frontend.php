@@ -48,6 +48,7 @@ class Frontend {
 			// still needs its own scoped CSS variables.
 			if ( $form ) {
 				self::enqueue_form_style( $form );
+				Captcha::enqueue( (int) $form->id );
 			}
 			return;
 		}
@@ -91,6 +92,7 @@ class Frontend {
 		// to a handle that is already registered.
 		if ( $form ) {
 			self::enqueue_form_style( $form );
+			Captcha::enqueue( (int) $form->id );
 		}
 	}
 
@@ -226,6 +228,7 @@ class Frontend {
 	 */
 	private static function prevent_caching(): void {
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- the name page caches actually read; a prefixed one would define nothing anybody looks for.
 			define( 'DONOTCACHEPAGE', true );
 		}
 
@@ -309,6 +312,7 @@ class Frontend {
 				?>
 				<footer class="localform-footer"><?php echo wp_kses_post( $_footer_text ); ?></footer>
 				<?php endif; ?>
+				<?php echo wp_kses_post( Promotion::credit_html() ); ?>
 			</div>
 			<?php
 				return ob_get_clean();
@@ -341,7 +345,27 @@ class Frontend {
 				</div>
 			<?php endif; ?>
 
-			<form class="localform-form" method="post" action="" novalidate data-form-id="<?php echo esc_attr( $form->id ); ?>">
+			<?php
+			/**
+			 * Fires above a form that is being rendered for filling in.
+			 *
+			 * Inside the form's own wrapper, so anything echoed here is
+			 * styled by the form's colors and typography, and above the
+			 * title - the place for a notice about this form, addressed to
+			 * the person about to fill it in.
+			 *
+			 * Only on the open path: a form nobody may submit right now has
+			 * already returned above, with its closed message. Echo escaped
+			 * markup; nothing here is filtered.
+			 *
+			 * @since 2.7.0
+			 *
+			 * @param object $form The form record.
+			 */
+			do_action( 'localform_before_form', $form );
+			?>
+
+			<form class="localform-form" method="post" action="" novalidate data-form-id="<?php echo esc_attr( $form->id ); ?>" data-bot-token="<?php echo Security::is_bot_token_enabled( (int) $form->id ) ? '1' : '0'; ?>">
 				<?php if ( empty( $form->use_theme_style ) && ( ! empty( $form->title ) || ! empty( $form->description ) ) ) : ?>
 					<header class="localform-form-header">
 						<?php if ( ! empty( $form->title ) ) : ?>
@@ -392,7 +416,7 @@ class Frontend {
 								<?php endif; ?>
 								<div class="localform-fields">
 									<?php foreach ( $_step['fields'] as $_step_field ) : ?>
-										<?php self::render_field( $_step_field ); ?>
+										<?php self::render_field( $_step_field, $form ); ?>
 									<?php endforeach; ?>
 								</div>
 								<div class="localform-step-nav">
@@ -410,7 +434,7 @@ class Frontend {
 					<?php else : ?>
 						<div class="localform-fields">
 							<?php foreach ( $form->fields as $field ) : ?>
-								<?php self::render_field( $field ); ?>
+								<?php self::render_field( $field, $form ); ?>
 							<?php endforeach; ?>
 						</div>
 						<div class="localform-actions">
@@ -419,6 +443,15 @@ class Frontend {
 							</button>
 						</div>
 					<?php endif; ?>
+					<?php
+					/*
+					 * Where a challenge goes when the form asks for one. Filled
+					 * in here on a form that challenges every submission, and
+					 * left empty otherwise for public.js to fill in if a
+					 * submission comes back needing one.
+					 */
+					?>
+					<div class="localform-captcha-slot"><?php echo Captcha::render( (int) $form->id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from esc_attr()'d parts in Captcha::render(). ?></div>
 					<div class="localform-messages" role="status" aria-live="polite" tabindex="-1"></div>
 				</div>
 			</form>
@@ -428,6 +461,7 @@ class Frontend {
 			?>
 			<footer class="localform-footer"><?php echo wp_kses_post( $_footer_text ); ?></footer>
 			<?php endif; ?>
+			<?php echo wp_kses_post( Promotion::credit_html() ); ?>
 		</div>
 		<?php
 		return ob_get_clean();
@@ -449,11 +483,13 @@ class Frontend {
 	private static function event_meta_items( object $form ): array {
 		$items = [];
 
-		if ( ! empty( $form->event_date ) ) {
-			$items['date'] = '<strong>' . esc_html( mysql2date( get_option( 'date_format' ), $form->event_date ) ) . '</strong>';
+		$when = Form::event_when_parts( $form );
 
-			if ( ! empty( $form->event_time ) ) {
-				$items['date'] .= ' ' . esc_html( Form::format_time( (string) $form->event_time ) );
+		if ( '' !== $when['date'] ) {
+			$items['date'] = '<strong>' . esc_html( $when['date'] ) . '</strong>';
+
+			if ( '' !== $when['rest'] ) {
+				$items['date'] .= ' ' . esc_html( $when['rest'] );
 			}
 		}
 
@@ -469,13 +505,26 @@ class Frontend {
 			$items['price'] = self::event_meta_price( '', Form::format_price( (float) $form->payment_price ) );
 		}
 
+		if ( Form::shows_places_left( $form ) ) {
+			$left = (int) Form::places_left( $form );
+
+			$items['places'] = esc_html(
+				sprintf(
+					/* translators: %d: how many registrations the form can still take. */
+					_n( '%d place left', '%d places left', $left, 'localform' ),
+					$left
+				)
+			);
+		}
+
 		/**
 		 * Filters the event facts shown above the form's first question.
 		 *
-		 * Keys carry meaning: extend `date` or `price` to say more about a fact
-		 * core already prints (e.g. an add-on's extra dates or per-audience
-		 * rates), or add a key of your own for a new one. Order is the array's
-		 * order. Return an empty value for a key to drop that fact.
+		 * Keys carry meaning: extend `date`, `price` or `places` to say more
+		 * about a fact core already prints (e.g. an add-on's extra dates or
+		 * per-audience rates), or add a key of your own for a new one. Order
+		 * is the array's order. Return an empty value for a key to drop that
+		 * fact.
 		 *
 		 * @since 1.8.0
 		 *
@@ -530,7 +579,79 @@ class Frontend {
 		echo '</div>';
 	}
 
-	public static function render_field( array $field ): void {
+	/**
+	 * The choices a dropdown, checkbox or radio field offers, as the front end
+	 * draws them.
+	 *
+	 * A field's own options are a plain list of strings that are at once the
+	 * words shown and the value stored. This turns them into the shape a
+	 * renderer actually needs - a value, a label, and whether the choice can
+	 * still be picked - so an add-on can say "that one has gone" without
+	 * taking over the whole field's markup, and without changing the value a
+	 * submission stores under it.
+	 *
+	 * @param array       $field Sanitized field definition.
+	 * @param object|null $form  The form being rendered, when the caller knows it.
+	 * @return array<int, array{value: string, label: string, disabled: bool}>
+	 */
+	private static function field_choices( array $field, ?object $form = null ): array {
+		$options = array_map( 'strval', (array) ( $field['options'] ?? [] ) );
+		$choices = [];
+
+		foreach ( $options as $option ) {
+			$choices[] = [
+				'value'    => $option,
+				'label'    => $option,
+				'disabled' => false,
+			];
+		}
+
+		/**
+		 * Filters the choices a dropdown, checkbox or radio field offers.
+		 *
+		 * Each choice is ['value' => string, 'label' => string, 'disabled' =>
+		 * bool]: the value is what a submission stores, the label is what the
+		 * visitor reads, and a disabled choice is drawn but cannot be picked.
+		 * Relabel, reorder, drop or disable them - used by add-ons for a
+		 * choice that has run out, like an event date with no places left.
+		 *
+		 * A callback can only ever narrow what is offered: a returned value
+		 * that is not one of the field's own options is dropped, because
+		 * validation would refuse it the moment somebody picked it. Disabling
+		 * is a hint to the browser and nothing more - whatever a choice looks
+		 * like here, the server has to check it again on submit.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param array       $choices ['value' => string, 'label' => string, 'disabled' => bool] per choice.
+		 * @param array       $field   Sanitized field definition.
+		 * @param object|null $form    The form being rendered, or null when the caller did not say.
+		 */
+		$filtered = (array) apply_filters( 'localform_field_choices', $choices, $field, $form );
+
+		$clean = [];
+		foreach ( $filtered as $choice ) {
+			if ( ! is_array( $choice ) || ! isset( $choice['value'] ) ) {
+				continue;
+			}
+
+			$value = (string) $choice['value'];
+
+			if ( ! in_array( $value, $options, true ) ) {
+				continue;
+			}
+
+			$clean[] = [
+				'value'    => $value,
+				'label'    => isset( $choice['label'] ) ? (string) $choice['label'] : $value,
+				'disabled' => ! empty( $choice['disabled'] ),
+			];
+		}
+
+		return $clean;
+	}
+
+	public static function render_field( array $field, ?object $form = null ): void {
 		/**
 		 * Short-circuits rendering of a single form field.
 		 *
@@ -546,8 +667,10 @@ class Frontend {
 		 *
 		 * @param string|null $html  Field HTML, or null to use core rendering.
 		 * @param array       $field Sanitized field definition.
+		 * @param object|null $form  The form being rendered, or null when the
+		 *                           caller did not say. Since 2.7.0.
 		 */
-		$html = apply_filters( 'localform_render_field', null, $field );
+		$html = apply_filters( 'localform_render_field', null, $field, $form );
 		if ( null !== $html ) {
 			echo wp_kses( $html, Security::allowed_field_html() );
 			return;
@@ -569,14 +692,34 @@ class Frontend {
 		}
 
 		$id          = 'localform-field-' . esc_attr( $field['name'] );
+		$error_id    = $id . '-error';
+		$label_id    = $id . '-label';
 		$name        = 'localform[' . esc_attr( $field['name'] ) . ']';
 		$label       = esc_html( $field['label'] );
 		$placeholder = ! empty( $field['placeholder'] ) ? esc_attr( $field['placeholder'] ) : '';
 		$required    = ! empty( $field['required'] ) ? 'required' : '';
 		$aria_req    = ! empty( $field['required'] ) ? 'aria-required="true"' : '';
-		$attrs       = sprintf( 'id="%s" name="%s" placeholder="%s" %s %s', $id, $name, $placeholder, $required, $aria_req );
-		$value       = self::get_initial_value( $field );
-		$value_attr  = ( is_string( $value ) && '' !== $value ) ? sprintf( 'value="%s"', esc_attr( $value ) ) : '';
+		// Every control points at its own error span, which renders empty and
+		// is filled in by public.js. Wiring the association up front, rather
+		// than when an error arrives, means it is already in the accessibility
+		// tree - a describedby added mid-flight is not reliably picked up.
+		$described  = sprintf( 'aria-describedby="%s"', $error_id );
+		// The same cap the server enforces, so somebody typing a long answer
+		// runs out of room rather than being told off after submitting.
+		$max_length = in_array( $field['type'], [ 'text', 'textarea', 'email', 'phone' ], true )
+			? Security::field_max_length( $field )
+			: 0;
+		$length_attr = $max_length > 0 ? sprintf( 'maxlength="%d"', $max_length ) : '';
+		$attrs      = sprintf( 'id="%s" name="%s" placeholder="%s" %s %s %s %s', $id, $name, $placeholder, $required, $aria_req, $described, $length_attr );
+		$value      = self::get_initial_value( $field );
+		$value_attr = ( is_string( $value ) && '' !== $value ) ? sprintf( 'value="%s"', esc_attr( $value ) ) : '';
+
+		// Field types whose control is a set of inputs rather than one. Their
+		// visible label cannot use `for`: there is no single element to point
+		// at, and the id these used to aim at belongs to nothing at all, so
+		// the label named nothing. They render it as a span and the group
+		// carries the name through aria-labelledby instead.
+		$is_group = in_array( $field['type'], [ 'checkbox', 'radio', 'rating', 'date_range' ], true );
 
 		printf(
 			'<div class="localform-field localform-field--%s" data-field-name="%s"%s>',
@@ -585,10 +728,35 @@ class Frontend {
 			! empty( $field['required'] ) ? ' data-required="true"' : ''
 		);
 
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $id and $label are esc_attr()/esc_html()'d above.
-		printf( '<label for="%s">%s%s</label>', $id, $label, ! empty( $field['required'] ) ? ' <span class="required" aria-hidden="true">*</span>' : '' );
+		$required_mark = ! empty( $field['required'] ) ? ' <span class="required" aria-hidden="true">*</span>' : '';
+
+		// A consent tick box is labelled by the statement wrapping it, so the
+		// field's own label must not also claim it - two labels on one control
+		// concatenate into a doubled accessible name.
+		if ( $is_group || 'consent' === $field['type'] ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $label_id and $label are esc_attr()/esc_html()'d above.
+			printf( '<span class="localform-field-label" id="%s">%s%s</span>', $label_id, $label, $required_mark );
+		} else {
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $id and $label are esc_attr()/esc_html()'d above.
+			printf( '<label for="%s">%s%s</label>', $id, $label, $required_mark );
+		}
 
 		echo '<div class="localform-input-wrapper">';
+
+		// `rating` and `date_range` already wrap their inputs in an element of
+		// their own, and get the group semantics added to it below rather than
+		// a second nested wrapper.
+		if ( 'checkbox' === $field['type'] || 'radio' === $field['type'] ) {
+			printf(
+				'<div class="localform-options" role="%s" aria-labelledby="%s" aria-describedby="%s"%s>',
+				'radio' === $field['type'] ? 'radiogroup' : 'group',
+				esc_attr( $label_id ),
+				esc_attr( $error_id ),
+				// aria-required is supported on radiogroup but not on a plain
+				// group; a required checkbox set says so through its label mark.
+				( 'radio' === $field['type'] && ! empty( $field['required'] ) ) ? ' aria-required="true"' : ''
+			);
+		}
 
 		switch ( $field['type'] ) {
 			case 'textarea':
@@ -600,12 +768,13 @@ class Frontend {
 				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $attrs is built from esc_attr()'d parts above.
 				printf( '<select class="localform-input" %s>', $attrs );
 				printf( '<option value="">%s</option>', esc_html__( 'Select an option', 'localform' ) );
-				foreach ( $field['options'] as $option ) {
+				foreach ( self::field_choices( $field, $form ) as $choice ) {
 					printf(
-						'<option value="%s"%s>%s</option>',
-						esc_attr( $option ),
-						( is_string( $value ) && $option === $value ) ? ' selected' : '',
-						esc_html( $option )
+						'<option value="%s"%s%s>%s</option>',
+						esc_attr( $choice['value'] ),
+						( is_string( $value ) && $choice['value'] === $value ) ? ' selected' : '',
+						$choice['disabled'] ? ' disabled' : '',
+						esc_html( $choice['label'] )
 					);
 				}
 				echo '</select>';
@@ -614,16 +783,18 @@ class Frontend {
 			case 'checkbox':
 				$selected_options = is_array( $value ) ? $value : [];
 				$index            = 0;
-				foreach ( $field['options'] as $option ) {
+				foreach ( self::field_choices( $field, $form ) as $choice ) {
 					$option_id = $id . '-' . $index;
 					printf(
-						'<label class="localform-checkbox-label"><input type="checkbox" name="%s[]" value="%s" id="%s"%s> %s</label>',
+						'<label class="localform-checkbox-label%s"><input type="checkbox" name="%s[]" value="%s" id="%s"%s%s> %s</label>',
+						$choice['disabled'] ? ' localform-choice-unavailable' : '',
 						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $name is esc_attr()'d above.
 						$name,
-						esc_attr( $option ),
+						esc_attr( $choice['value'] ),
 						esc_attr( $option_id ),
-						in_array( $option, $selected_options, true ) ? ' checked' : '',
-						esc_html( $option )
+						in_array( $choice['value'], $selected_options, true ) ? ' checked' : '',
+						$choice['disabled'] ? ' disabled' : '',
+						esc_html( $choice['label'] )
 					);
 					++$index;
 				}
@@ -637,11 +808,12 @@ class Frontend {
 					? $field['content']
 					: __( 'I agree.', 'localform' );
 				printf(
-					'<label class="localform-checkbox-label localform-consent-label"><input type="checkbox" name="%s" value="yes" id="%s" %s%s> <span class="localform-consent-text">%s</span></label>',
+					'<label class="localform-checkbox-label localform-consent-label"><input type="checkbox" name="%s" value="yes" id="%s" aria-describedby="%s" %s%s> <span class="localform-consent-text">%s</span></label>',
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $name and $id are esc_attr()'d above.
 					$name,
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- see above.
 					$id,
+					esc_attr( $error_id ),
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $required is a hardcoded 'required' string or empty.
 					$required,
 					( is_string( $value ) && 'yes' === $value ) ? ' checked' : '',
@@ -651,18 +823,20 @@ class Frontend {
 
 			case 'radio':
 				$index = 0;
-				foreach ( $field['options'] as $option ) {
+				foreach ( self::field_choices( $field, $form ) as $choice ) {
 					$option_id = $id . '-' . $index;
 					printf(
-						'<label class="localform-checkbox-label localform-radio-label"><input type="radio" name="%s" value="%s" id="%s" %s%s> %s</label>',
+						'<label class="localform-checkbox-label localform-radio-label%s"><input type="radio" name="%s" value="%s" id="%s" %s%s%s> %s</label>',
+						$choice['disabled'] ? ' localform-choice-unavailable' : '',
 						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $name is esc_attr()'d above.
 						$name,
-						esc_attr( $option ),
+						esc_attr( $choice['value'] ),
 						esc_attr( $option_id ),
 						// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $required is a hardcoded 'required' string or empty.
 						$required,
-						( is_string( $value ) && $option === $value ) ? ' checked' : '',
-						esc_html( $option )
+						( is_string( $value ) && $choice['value'] === $value ) ? ' checked' : '',
+						$choice['disabled'] ? ' disabled' : '',
+						esc_html( $choice['label'] )
 					);
 					++$index;
 				}
@@ -699,7 +873,13 @@ class Frontend {
 				$rating_min   = isset( $field['rating_min'] ) ? (int) $field['rating_min'] : 1;
 				$rating_max   = isset( $field['rating_max'] ) ? (int) $field['rating_max'] : 5;
 				$rating_style = $field['rating_style'] ?? 'numbers';
-				printf( '<div class="localform-rating localform-rating--%s" role="radiogroup">', esc_attr( $rating_style ) );
+				printf(
+					'<div class="localform-rating localform-rating--%s" role="radiogroup" aria-labelledby="%s" aria-describedby="%s"%s>',
+					esc_attr( $rating_style ),
+					esc_attr( $label_id ),
+					esc_attr( $error_id ),
+					! empty( $field['required'] ) ? ' aria-required="true"' : ''
+				);
 				for ( $i = $rating_min; $i <= $rating_max; $i++ ) {
 					$option_id = $id . '-' . $i;
 					$glyph     = 'stars' === $rating_style ? str_repeat( '★', $i - $rating_min + 1 ) : (string) $i;
@@ -720,8 +900,12 @@ class Frontend {
 
 			case 'date_range':
 				$range_value = is_array( $value ) ? $value : [];
+				// The two inputs need names of their own: "Arrival" alone tells
+				// a screen-reader user nothing about which end of the range
+				// they are in, and the visible "to" separator is not attached
+				// to either control.
 				printf(
-					'<div class="localform-date-range"><input type="date" class="localform-input" id="%1$s-start" name="%2$s[start]" value="%5$s"%3$s><span class="localform-date-range-sep">%4$s</span><input type="date" class="localform-input" id="%1$s-end" name="%2$s[end]" value="%6$s"%3$s></div>',
+					'<div class="localform-date-range" role="group" aria-labelledby="%7$s" aria-describedby="%8$s"><input type="date" class="localform-input" id="%1$s-start" name="%2$s[start]" value="%5$s" aria-label="%9$s"%3$s><span class="localform-date-range-sep">%4$s</span><input type="date" class="localform-input" id="%1$s-end" name="%2$s[end]" value="%6$s" aria-label="%10$s"%3$s></div>',
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $id is esc_attr()'d above.
 					$id,
 					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $name is esc_attr()'d above.
@@ -730,7 +914,13 @@ class Frontend {
 					! empty( $field['date_range_both_required'] ) ? ' ' . $required : '',
 					esc_html__( 'to', 'localform' ),
 					esc_attr( (string) ( $range_value['start'] ?? '' ) ),
-					esc_attr( (string) ( $range_value['end'] ?? '' ) )
+					esc_attr( (string) ( $range_value['end'] ?? '' ) ),
+					esc_attr( $label_id ),
+					esc_attr( $error_id ),
+					/* translators: %s: the field's label. */
+					esc_attr( sprintf( __( '%s: start date', 'localform' ), $field['label'] ) ),
+					/* translators: %s: the field's label. */
+					esc_attr( sprintf( __( '%s: end date', 'localform' ), $field['label'] ) )
 				);
 				break;
 
@@ -741,7 +931,11 @@ class Frontend {
 				break;
 		}
 
-		echo '<span class="localform-field-error" role="alert"></span>';
+		if ( 'checkbox' === $field['type'] || 'radio' === $field['type'] ) {
+			echo '</div>';
+		}
+
+		printf( '<span class="localform-field-error" role="alert" id="%s"></span>', esc_attr( $error_id ) );
 		echo '</div></div>';
 	}
 

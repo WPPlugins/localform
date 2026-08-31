@@ -67,18 +67,7 @@ class Email {
 		if ( $submission_id ) {
 			$body .= sprintf( /* translators: %s: submission ID */ __( 'Submission ID: %s', 'localform' ), $submission_id ) . "\n";
 		}
-		if ( ! empty( $form->event_date ) ) {
-			$body .= sprintf( /* translators: %s: event date */ __( 'Event date: %s', 'localform' ), mysql2date( get_option( 'date_format' ), $form->event_date ) ) . "\n";
-		}
-		if ( ! empty( $form->event_time ) ) {
-			$body .= sprintf( /* translators: %s: event time */ __( 'Event time: %s', 'localform' ), Form::format_time( (string) $form->event_time ) ) . "\n";
-		}
-		if ( ! empty( $form->event_location ) ) {
-			$body .= sprintf( /* translators: %s: event location */ __( 'Location: %s', 'localform' ), $form->event_location ) . "\n";
-		}
-		if ( ! empty( $form->event_organizer ) ) {
-			$body .= sprintf( /* translators: %s: event organizer */ __( 'Organizer: %s', 'localform' ), $form->event_organizer ) . "\n";
-		}
+		$body .= self::event_summary( $form, false );
 
 		$body .= "\n" . self::format_submission( $form, $data );
 
@@ -127,22 +116,11 @@ class Email {
 
 		$body = $message . "\n\n" . self::format_submission( $form, $data );
 
-		if ( ! empty( $form->event_date ) ) {
-				$body .= "\n" . sprintf(
-					/* translators: %s: event date */
-					__( 'Event date: %s', 'localform' ),
-					mysql2date( get_option( 'date_format' ), $form->event_date )
-				) . "\n";
-			}
-			if ( ! empty( $form->event_time ) ) {
-				$body .= sprintf( /* translators: %s: event time */ __( 'Event time: %s', 'localform' ), Form::format_time( (string) $form->event_time ) ) . "\n";
-			}
-			if ( ! empty( $form->event_location ) ) {
-				$body .= sprintf( /* translators: %s: event location */ __( 'Location: %s', 'localform' ), $form->event_location ) . "\n";
-			}
-			if ( ! empty( $form->event_organizer ) ) {
-				$body .= sprintf( /* translators: %s: event organizer */ __( 'Organizer: %s', 'localform' ), $form->event_organizer ) . "\n";
-			}
+		$event = self::event_summary( $form, true );
+
+		if ( '' !== $event ) {
+			$body .= "\n" . $event;
+		}
 
 		// Written before the filter runs so an add-on can drop the attachment
 		// again, and cleaned up in the finally below however this ends.
@@ -276,6 +254,26 @@ class Email {
 	}
 
 	/**
+	 * Where a confirmation about this response would go.
+	 *
+	 * Public because the confirmation is not the only thing a site ever sends
+	 * a registrant, and anything else it sends has to reach the same person.
+	 * An add-on writing its own message would otherwise have to guess at this
+	 * again, and the two would drift the first time either changed - the
+	 * failure being a message that goes to a different address than the
+	 * confirmation for the same response did.
+	 *
+	 * @since 2.7.0
+	 *
+	 * @param object $form The form record.
+	 * @param array  $data The response's answers, keyed by field name.
+	 * @return string|null The address, or null when the response carries none.
+	 */
+	public static function registrant_address( object $form, array $data ): ?string {
+		return self::confirmation_recipient( $form, $data, (array) ( $form->notifications ?? [] ) );
+	}
+
+	/**
 	 * Resolve the registrant's email address: the configured field name if
 	 * set, otherwise the first email-type field with a valid value.
 	 */
@@ -300,13 +298,67 @@ class Email {
 	}
 
 	/**
-	 * Replace {form_title}, {event_date} and {field_name} tokens (one per
-	 * submitted field, keyed by its database field name) in an email template.
+	 * The event's own facts, as the lines an email prints under the answers.
+	 *
+	 * One place for both messages: the admin notification and the registrant's
+	 * confirmation printed the same four lines from two copies of the same
+	 * code, which is how the second one comes to be missing whatever the first
+	 * one gains.
+	 *
+	 * @param bool $include_link Whether to print the joining link. Only the
+	 *                           registrant's confirmation does - the link is
+	 *                           deliberately kept off the public form page, so
+	 *                           it goes to the people who signed up and no
+	 *                           further.
+	 */
+	private static function event_summary( object $form, bool $include_link ): string {
+		$lines = '';
+
+		if ( ! empty( $form->event_date ) ) {
+			$lines .= sprintf( /* translators: %s: event date */ __( 'Event date: %s', 'localform' ), mysql2date( get_option( 'date_format' ), $form->event_date ) ) . "\n";
+		}
+		if ( ! empty( $form->event_time ) ) {
+			$lines .= sprintf( /* translators: %s: event time */ __( 'Event time: %s', 'localform' ), Form::format_time( (string) $form->event_time ) ) . "\n";
+		}
+
+		$ends = trim(
+			( ! empty( $form->event_end_date ) ? mysql2date( get_option( 'date_format' ), $form->event_end_date ) : '' )
+			. ' '
+			. ( ! empty( $form->event_end_time ) ? Form::format_time( (string) $form->event_end_time ) : '' )
+		);
+
+		if ( '' !== $ends ) {
+			$lines .= sprintf( /* translators: %s: when the event ends - a date, a time, or both */ __( 'Ends: %s', 'localform' ), $ends ) . "\n";
+		}
+
+		if ( ! empty( $form->event_location ) ) {
+			$lines .= sprintf( /* translators: %s: event location */ __( 'Location: %s', 'localform' ), $form->event_location ) . "\n";
+		}
+		if ( $include_link && ! empty( $form->event_url ) ) {
+			$lines .= sprintf( /* translators: %s: link an online event is joined at */ __( 'Join online: %s', 'localform' ), $form->event_url ) . "\n";
+		}
+		if ( ! empty( $form->event_organizer ) ) {
+			$lines .= sprintf( /* translators: %s: event organizer */ __( 'Organizer: %s', 'localform' ), $form->event_organizer ) . "\n";
+		}
+
+		return $lines;
+	}
+
+	/**
+	 * Replace {form_title}, {event_date}, {event_time}, {event_location},
+	 * {event_url} and {field_name} tokens (one per submitted field, keyed by
+	 * its database field name) in an email template.
 	 */
 	private static function replace_tokens( string $text, object $form, array $data ): string {
 		$tokens = [
-			'{form_title}' => $form->title,
-			'{event_date}' => ! empty( $form->event_date ) ? mysql2date( get_option( 'date_format' ), $form->event_date ) : '',
+			'{form_title}'     => $form->title,
+			'{event_date}'     => ! empty( $form->event_date ) ? mysql2date( get_option( 'date_format' ), $form->event_date ) : '',
+			// The whole of when it runs, end included - which is what somebody
+			// writing "see you on {event_when}" actually means.
+			'{event_when}'     => Form::format_event_when( $form ),
+			'{event_time}'     => ! empty( $form->event_time ) ? Form::format_time( (string) $form->event_time ) : '',
+			'{event_location}' => (string) ( $form->event_location ?? '' ),
+			'{event_url}'      => (string) ( $form->event_url ?? '' ),
 		];
 
 		foreach ( $data as $name => $value ) {

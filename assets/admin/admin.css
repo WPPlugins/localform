@@ -869,6 +869,149 @@
   border-top: 1px solid var(--lf-border);
 }
 
+/* Preview: like the diagram, swapped in for the canvas inside the Questions
+   tab. Everything the visitor sees is inside the iframe and styled by the
+   public stylesheet - what is styled here is only the strip of admin chrome
+   above it and the stage the frame sits on. */
+.localform-preview-btn {
+  color: var(--lf-text-secondary);
+}
+
+.localform-preview-btn.is-active {
+  background: var(--lf-purple-light);
+  color: var(--lf-purple);
+}
+
+.localform-preview {
+  min-height: calc(100vh - 96px);
+  background: var(--lf-bg);
+  padding: 24px 32px 40px;
+  box-sizing: border-box;
+}
+
+.localform-preview[hidden] {
+  display: none;
+}
+
+.localform-preview-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  max-width: 1100px;
+  margin: 0 auto 12px;
+}
+
+.localform-preview-bar h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--lf-text);
+}
+
+.localform-preview-bar p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-preview-widths {
+  display: flex;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  background: var(--lf-surface);
+  overflow: hidden;
+}
+
+.localform-preview-width {
+  border: 0;
+  background: transparent;
+  padding: 6px 14px;
+  font-size: 13px;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+}
+
+.localform-preview-width + .localform-preview-width {
+  border-left: 1px solid var(--lf-border);
+}
+
+.localform-preview-width.is-active {
+  background: var(--lf-purple-light);
+  color: var(--lf-purple);
+  font-weight: 600;
+}
+
+/* What the frame is honestly wrong about - a closed form, a draft, a theme
+   that wp-admin cannot load. Above the frame rather than inside it, because it
+   is the admin talking, not the form. */
+.localform-preview-notices {
+  max-width: 1100px;
+  margin: 0 auto 12px;
+}
+
+.localform-preview-notices[hidden] {
+  display: none;
+}
+
+.localform-preview-notice {
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  border-left: 4px solid var(--lf-purple);
+  border-radius: 0 var(--lf-radius) var(--lf-radius) 0;
+  background: var(--lf-surface);
+  box-shadow: var(--lf-shadow);
+  font-size: 13px;
+  color: var(--lf-text);
+}
+
+/* Fixed height with the page scrolling inside it, so the form meets the same
+   viewport it meets on a real screen - which is the whole of what the mobile
+   width is for. */
+.localform-preview-stage {
+  position: relative;
+  max-width: 1100px;
+  height: calc(100vh - 260px);
+  min-height: 420px;
+  margin: 0 auto;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius-card);
+  background: var(--lf-surface);
+  box-shadow: var(--lf-shadow-card);
+  overflow: hidden;
+}
+
+.localform-preview-stage[data-width="mobile"] {
+  max-width: 420px;
+}
+
+.localform-preview-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.localform-preview-frame[hidden] {
+  display: none;
+}
+
+.localform-preview-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  font-size: 13px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-preview-status[hidden] {
+  display: none;
+}
+
 /* Field card: quiet by default, Forms-style left accent bar + toolbar when
    the card is active (clicked into) or focus lands inside it. */
 .localform-field-card {
@@ -1648,6 +1791,69 @@
     color 0.15s ease;
 }
 
+/* The character cap wears the footer's pill too - it is set about a question
+   rather than part of asking it, like Required and the Pro toggles beside it.
+   Not a switch, so it carries a small number box instead of one; empty means
+   the field keeps its type's own default, which is what the placeholder says
+   and what almost every question wants. */
+.localform-field-footer .localform-maxlength-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  margin: 0;
+  padding: 0 6px 0 12px;
+  border: 1px solid #ececec;
+  border-radius: 15px;
+  background: var(--lf-sidebar);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lf-text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+/* `min-height` is the one that matters here. wp-admin gives every text-ish
+   input a 30px floor (40px below 782px) and a line-height of 2, and a floor is
+   a different property from the height set below - so height alone loses and
+   the box stands taller than the pill around it. Everything else is undone in
+   the same breath: the border-box, the line-height and the padding all have to
+   agree, or the text sits off-centre in a box the right size. */
+.localform-field-footer .localform-maxlength-control input[type="number"] {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 72px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--lf-border);
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: none;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--lf-text);
+}
+
+.localform-field-footer .localform-maxlength-control input[type="number"]:focus {
+  outline: none;
+  border-color: var(--lf-purple);
+}
+
+/* Lit the way a ticked switch is, so a question that carries a cap says so
+   from across the card. `:placeholder-shown` is how a number input answers
+   "is this empty", and the placeholder is always there to be shown. */
+.localform-field-footer .localform-maxlength-control:has(input:not(:placeholder-shown)) {
+  background: var(--lf-purple-light);
+  border-color: transparent;
+  font-weight: 600;
+  color: var(--lf-purple-dark);
+}
+
 .localform-field-footer .localform-required-toggle:has(:checked),
 .localform-field-footer .localform-pro-condition-toggle:has(:checked),
 .localform-field-footer .localform-pro-prefill-toggle:has(:checked) {
@@ -1922,6 +2128,22 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   display: none;
 }
 
+/* A feature switched off site-wide under Settings > General > Form Builder.
+   Hidden on the same terms as light mode and for the same reason: the inputs
+   stay in the DOM and keep posting, so switching a feature off never clears
+   what a form already stores, and switching it back on returns it untouched.
+   The settings nav drops its own entry for anything not :visible.
+
+   The compound selector is deliberate: `.localform-settings-card` is a single
+   class declared further down this file, so a `display` added to it later
+   would otherwise win on source order and quietly un-hide every switched-off
+   card. Answered on specificity - two classes - rather than with !important,
+   the same way `.localform-access-modes` handles its own conflict. */
+.localform-feature-off,
+.localform-settings-card.localform-feature-off {
+  display: none;
+}
+
 .localform-builder-settings-inner {
   max-width: 640px;
   margin: 0 auto;
@@ -2017,6 +2239,23 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   background: #fff;
   font-size: 13px;
   color: var(--lf-text);
+}
+
+/* The rule above is written for the text box a form setting usually is. A tick
+   box or a radio is not one: it would come out as a bordered block the full
+   width of the card, with 8px of padding inside it. Give them their own size
+   back, and the radio its circle, so any card can hold a choice without
+   restating this. Two classes' worth of specificity rather than !important, so
+   a card that wants its own tick box (the import list, the quiz options) can
+   still say so later in this file. */
+.localform-form-settings input[type="checkbox"],
+.localform-form-settings input[type="radio"] {
+  width: auto;
+  padding: 0;
+}
+
+.localform-form-settings input[type="radio"] {
+  border-radius: 50%;
 }
 
 .localform-slug-field {
@@ -2800,6 +3039,17 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   align-items: start;
 }
 
+/* Too few cards left on screen to be worth a jump list - see updateNav(). The
+   same shape the narrow-screen rule below falls back to. */
+.localform-settings-nav-wrapper.is-nav-collapsed {
+  grid-template-columns: 1fr;
+  max-width: 640px;
+}
+
+.localform-settings-nav-wrapper.is-nav-collapsed .localform-settings-nav {
+  display: none;
+}
+
 .localform-settings-nav-wrapper .localform-builder-settings-inner {
   max-width: none;
   margin: 0;
@@ -2812,7 +3062,30 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   border-radius: var(--lf-radius);
   box-shadow: var(--lf-shadow-card);
   padding: 6px 0;
-  overflow: hidden;
+  /* The list is long enough on a site with the add-on to outrun a short
+     screen, and a sticky panel that overflows the viewport is one whose last
+     entries cannot be reached at all. It scrolls inside itself instead;
+     overflow-x stays hidden so items are still clipped to the rounded
+     corners. */
+  max-height: calc(100vh - 120px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Group headings in the section menu. Quiet on purpose - they are there to
+   break a long list into three things to scan, not to be read one by one. */
+.localform-settings-nav-group {
+  margin: 14px 0 4px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--lf-muted);
+}
+
+.localform-settings-nav-group:first-child {
+  margin-top: 0;
 }
 
 .localform-settings-nav-item {
@@ -2871,11 +3144,15 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   }
 }
 
-/* ---- The Pro add-on's own page, and the one notice pointing at it ------
-   These two are the only places the free plugin mentions the paid add-on
-   (see includes/class-promotion.php). Nothing here belongs inside a
-   feature's own UI: a badge or a tinted panel next to a control the reader
-   cannot use is what "no trialware" rules out, whatever it says. */
+/* ---- The Pro add-on's page, and the surfaces pointing at it ------------
+   These are the only places the free plugin mentions the paid add-on (see
+   includes/class-promotion.php). Nothing here belongs inside a feature's own
+   UI: a badge or a tinted panel next to a control the reader cannot use is
+   what "no trialware" rules out, whatever it says. Which is also why the two
+   quiet ones below - the settings-menu card and the admin footer line - are
+   deliberately plain: page furniture in a corner of our own screen reads as
+   a pointer, and the same words in a tinted box beside a control read as a
+   feature being withheld. */
 .localform-pro-page h1 {
   margin-bottom: 8px;
 }
@@ -2968,6 +3245,127 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   user-select: all;
 }
 
+/* The countdown next to the closing date. Bold and on its own, because the
+   date is the fact and this is the part that decides anything. */
+.localform-pro-offer-countdown {
+  display: block;
+  margin-top: 4px;
+  color: var(--lf-purple-dark);
+}
+
+/* Free against Pro, job by job. A real table rather than three columns of
+   divs: it is tabular data, a screen reader should hear it as one, and the
+   row header is the job so a cell read on its own still says what it is
+   about. */
+.localform-pro-compare-lead {
+  max-width: 60em;
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--lf-text-secondary);
+}
+
+.localform-pro-compare {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.localform-pro-compare th,
+.localform-pro-compare td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.localform-pro-compare thead th {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--lf-text-secondary);
+}
+
+.localform-pro-compare tbody th {
+  width: 22%;
+  color: var(--lf-text);
+}
+
+/* The right-hand column is the only one selling anything, so it is the only
+   one tinted - and lightly, so the free column beside it still reads as an
+   answer rather than as the thing being crossed out. */
+.localform-pro-compare tbody td:last-child {
+  background: var(--lf-purple-light);
+}
+
+/* On a narrow screen three columns of prose is unreadable, so the table
+   stacks and each cell says which column it was. */
+@media screen and (max-width: 782px) {
+  .localform-pro-compare thead {
+    display: none;
+  }
+
+  .localform-pro-compare tbody th,
+  .localform-pro-compare tbody td {
+    display: block;
+    width: auto;
+  }
+
+  .localform-pro-compare tbody td::before {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--lf-text-secondary);
+    content: attr(data-label);
+  }
+}
+
+/* The questions somebody asks before buying. A definition list because that
+   is what it is, and the question stays readable at a glance. */
+.localform-pro-faq {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.localform-pro-faq dt {
+  margin-top: 16px;
+  font-weight: 600;
+  color: var(--lf-text);
+}
+
+.localform-pro-faq dt:first-child {
+  margin-top: 0;
+}
+
+.localform-pro-faq dd {
+  max-width: 60em;
+  margin: 4px 0 0;
+  color: var(--lf-text-secondary);
+}
+
+.localform-pro-faq-more {
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--lf-border);
+  font-size: 13px;
+}
+
+/* One sentence at the foot of an import report, when the add-on happens to
+   have the question that could not come across. A footnote to the report,
+   never a control standing in for the missing field - see
+   Promotion::import_note(). */
+.localform-import-pro-note {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--lf-border);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--lf-text-secondary);
+}
+
 /* Screenshots of the add-on, on the Pro page only. Bundled files, not
    remote ones - see Promotion::screenshots() for why that matters. */
 .localform-pro-shots {
@@ -3000,6 +3398,16 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   color: var(--lf-text-secondary);
 }
 
+/* The two things worth knowing before clicking through to the price, sat
+   directly above the button that goes there. */
+.localform-pro-trial {
+  max-width: 60em;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+}
+
 .localform-pro-note {
   max-width: 60em;
   font-size: 12px;
@@ -3023,6 +3431,72 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 .localform-pro-notice-dismiss:focus {
   color: var(--lf-text);
   text-decoration: underline;
+}
+
+/* The card under the Settings section menu. Sits below the last section with
+   a rule above it, so it reads as the end of the menu rather than another
+   entry in it - it is not a section, and a reader scanning for one should
+   not have to work that out. */
+.localform-settings-sidebar-pro {
+  margin: 14px 12px 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--lf-border);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.localform-settings-sidebar-pro-title {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lf-text);
+}
+
+.localform-settings-sidebar-pro-text {
+  margin: 0 0 8px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-settings-sidebar-pro-offer {
+  margin: 0 0 8px;
+  font-weight: 600;
+  color: var(--lf-purple-dark);
+}
+
+.localform-settings-sidebar-pro a {
+  text-decoration: none;
+}
+
+@media (max-width: 782px) {
+  /* The menu is a wrapped row of pills at this width; the card takes a line
+     of its own rather than trying to be one of them. */
+  .localform-settings-sidebar-pro {
+    flex-basis: 100%;
+    margin: 8px 4px 4px;
+  }
+}
+
+/* The line in the admin footer. It needs no styling of its own - it is a
+   sentence in core's footer paragraph - but it does need the page above it to
+   make room, and that is not obvious: #wpfooter is anchored to the bottom of
+   the screen and #wpbody-content reserves 65px under the page for it. That
+   reserve was measured against core's one-line thank-you, so a sentence long
+   enough to wrap grows the footer box upwards into the gap instead of pushing
+   itself down, and ends up sitting tight against whatever the page ends with.
+   Giving the reserve back what the second line takes is the only thing that
+   moves the two apart.
+
+   Scoped to the line actually being on the page: no note, no extra space, so
+   an install with Pro active or promotions filtered off is untouched. A
+   browser without :has() simply keeps the spacing it has today. */
+#wpwrap:has(.localform-footer-note) #wpbody-content {
+  padding-bottom: 100px;
+}
+
+/* The link closes the sentence, so a wrap that leaves it alone on the last
+   line reads as a stray fragment. */
+.localform-footer-note a {
+  white-space: nowrap;
 }
 
 /* ---- The review request ------------------------------------------------
@@ -3121,6 +3595,85 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 .localform-template-card--blank {
   background: var(--lf-surface);
   border-style: dashed;
+}
+
+/* First run: the Forms screen on a site that has never had a form. The
+   template cards above are the whole screen here, so they get room to
+   breathe rather than the density they have above a populated list. */
+
+.localform-first-run .localform-template-cards {
+  margin-top: 20px;
+  max-width: 900px;
+}
+
+.localform-first-run .localform-template-card {
+  padding: 16px 18px;
+  gap: 6px;
+}
+
+.localform-first-run-lead {
+  margin: 12px 0 0;
+  max-width: 68ch;
+  font-size: 14px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-first-run-footer {
+  margin-top: 20px;
+  max-width: 68ch;
+  font-size: 13px;
+  color: var(--lf-text-secondary);
+}
+
+/* First save: what replaces "Form saved." the one time a site saves its
+   first form, when the link, the shortcode and the mail check are all still
+   behind controls the user has not met. */
+
+.localform-first-save-title {
+  font-weight: 600;
+}
+
+.localform-first-save-steps {
+  margin: 4px 0 8px 20px;
+  padding: 0;
+}
+
+.localform-first-save-steps > li {
+  margin-bottom: 10px;
+}
+
+.localform-first-save-step {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.localform-first-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.localform-first-save-row > code {
+  /* A permalink can be longer than the notice is wide; it wraps rather than
+     pushing the buttons off the end of it. */
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  background: var(--lf-sidebar);
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.localform-first-save-row > .description {
+  max-width: 60ch;
+  margin: 0;
+}
+
+.localform-first-save-footer {
+  color: var(--lf-text-secondary);
 }
 
 /* Rich text: the multi-line fields an admin writes prose into (form
@@ -3454,6 +4007,35 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 /* The Access card: three modes, from open to narrow, with the role list and
    the message shown only for the modes they belong to. JS toggles them; they
    start hidden so a card rendered before it runs does not flash the lot. */
+/* The feature switches under Settings > General > Form Builder. Separated from
+   the light-mode toggle above it, since it answers a different question: not
+   how one form looks, but which features exist on this site at all. */
+.localform-builder-features {
+  margin: 1.2rem 0 0;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--lf-border);
+}
+
+.localform-builder-features legend {
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+}
+
+.localform-builder-features > .description {
+  margin: 0 0 0.9rem;
+}
+
+/* The description belongs to the switch above it, so it lines up under the
+   label rather than under the switch. */
+.localform-builder-feature {
+  margin: 0 0 0.75rem;
+}
+
+.localform-builder-feature .description {
+  display: block;
+  margin-top: 0.15rem;
+}
+
 .localform-access-modes {
   margin: 0 0 1rem;
 }
@@ -3463,11 +4045,19 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   font-weight: 600;
 }
 
-.localform-access-mode {
+/* Each mode is a choice, not a field label, so it has to outrun the card's
+   `.localform-form-settings label` (one class, one element, and it would win a
+   single class of ours): that rule stacks the row into a small bold caption
+   and would drop the grid the description below the label depends on. Answered
+   on specificity - two classes - rather than with !important. */
+.localform-access-modes .localform-access-mode {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0 0.5rem;
-  margin-bottom: 0.6rem;
+  margin: 0 0 0.6rem;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--lf-text);
   cursor: pointer;
 }
 
@@ -3498,6 +4088,18 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 
 .localform-access-role-list li {
   margin: 0;
+}
+
+/* Same bargain as the modes above: a role is a box to tick, not a caption. */
+.localform-access-role-list li label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--lf-text);
+  cursor: pointer;
 }
 
 .localform-access-role-warning {
@@ -3562,4 +4164,117 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 /* The question everyone got wrong is the one this table exists to surface. */
 .localform-quiz-question-table tr.is-weak td {
   background: #fef6f6;
+}
+
+/* ---------------------------------------------------------------------------
+   Import screen
+
+   One card per source, each holding its own form. The list of forms found in
+   another plugin is the part that can be long, so it scrolls inside its card
+   rather than pushing the button that imports it off the screen.
+   --------------------------------------------------------------------------- */
+
+.localform-import-page .localform-import-intro {
+  max-width: 720px;
+  margin: 4px 0 16px;
+}
+
+.localform-import-card {
+  max-width: 720px;
+}
+
+.localform-import-card .description {
+  margin: -6px 0 16px;
+}
+
+.localform-import-list {
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0 0 16px;
+  padding: 4px 0;
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+}
+
+/* Two rules the surrounding card would otherwise win.
+   `.localform-form-settings input` stretches every input to the full width of
+   the card with a border and padding round it, which is right for the text box
+   a form setting is and wrong for a tick box; and `.localform-form-settings
+   label` (one class, one element) outweighs a single class of ours, so these
+   rows would be drawn as small bold field labels rather than as choices.
+   Both are answered on specificity rather than with !important: two classes
+   beat one class plus an element. */
+.localform-import-list input[type="checkbox"] {
+  /* An explicit size, not `auto`: wp-admin draws its own tick box with
+     `-webkit-appearance: none` and a ::before glyph, so the control has no
+     intrinsic size of its own to fall back on and `auto` collapses it to its
+     two side borders - a 1px line where the box should be. 1rem is what
+     wp-admin sizes it at everywhere else. */
+  width: 1rem;
+  height: 1rem;
+  min-width: 1rem;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.localform-import-list .localform-import-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--lf-text);
+  cursor: pointer;
+}
+
+.localform-import-list .localform-import-choice:hover {
+  background: var(--lf-bg);
+}
+
+.localform-import-results {
+  margin: 4px 0 8px 18px;
+  list-style: disc;
+}
+
+.localform-import-results li {
+  margin: 0 0 4px;
+}
+
+/* A source that found nothing still gets its card, so the reader can see the
+   feature exists and stop looking for it. */
+.localform-import-empty {
+  margin: 0;
+  color: var(--lf-text-secondary);
+}
+
+/* The per-form Spam Protection card: the settings below the override switch
+   are always in the DOM and always post - see Form::sanitize_security() -
+   so this only decides whether they are on screen. */
+.localform-security-settings {
+  display: none;
+}
+
+.localform-edit-page.is-security-override .localform-security-settings {
+  display: block;
+}
+
+/* The blocked-attempts summary above the log table. */
+.localform-spam-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: baseline;
+  margin: 0 0 12px;
+}
+
+.localform-spam-summary-item {
+  color: #646970;
+  font-size: 12px;
+}
+
+.localform-spam-log-clear {
+  margin-top: 12px;
 }

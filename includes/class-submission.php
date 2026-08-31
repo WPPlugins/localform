@@ -73,6 +73,7 @@ class Submission {
 
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $placeholders is one %d per id, built on the line above.
 			$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE id IN ({$placeholders})", $ids ) );
+			self::flush_cache();
 
 			foreach ( $batch as $row ) {
 				self::fire_deleted( (int) $row->id, $row );
@@ -150,6 +151,7 @@ class Submission {
 		}
 
 		Response_Summary::invalidate( $form_id );
+		self::flush_cache();
 
 		return (int) $wpdb->insert_id;
 	}
@@ -362,8 +364,51 @@ class Submission {
 
 		[ $where, $params ] = self::where_clauses( $form_id, $args );
 
+		// A form with a capacity limit counts its responses on every render,
+		// to decide whether it is full - so this is a COUNT(*) over a growing
+		// table on the visitor's critical path. The filtered counts the
+		// responses screen asks for go through the same key, distinguished by
+		// the arguments they were built from.
+		$key = sprintf( 'count:%d:%s:%s', $form_id, md5( (string) wp_json_encode( $args ) ), self::last_changed() );
+
+		$count = wp_cache_get( $key, self::CACHE_GROUP );
+		if ( false !== $count ) {
+			return (int) $count;
+		}
+
 		// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- the placeholders are in {$where}, built with $params by where_clauses().
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} {$where}", $params ) );
+		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} {$where}", $params ) );
+
+		wp_cache_set( $key, $count, self::CACHE_GROUP );
+
+		return $count;
+	}
+
+	/**
+	 * Object cache group for response counts.
+	 *
+	 * Only counts, not the rows themselves: a responses screen reads whole
+	 * submissions once and pages through them, while the capacity check reads
+	 * the same number over and over on the front end.
+	 */
+	private const CACHE_GROUP = 'localform_submissions';
+
+	/**
+	 * The stamp every cached count is keyed on. Moving it is what a write
+	 * does instead of working out which counts it changed - a new response
+	 * alters the total for its form and every filter that would have matched
+	 * it, which is not knowable without running the queries again.
+	 */
+	private static function last_changed(): string {
+		return (string) wp_cache_get_last_changed( self::CACHE_GROUP );
+	}
+
+	/**
+	 * Invalidate every cached response count. Called by anything that writes
+	 * to the submissions table.
+	 */
+	public static function flush_cache(): void {
+		wp_cache_set_last_changed( self::CACHE_GROUP );
 	}
 
 	/**
@@ -448,7 +493,7 @@ class Submission {
 		$params[] = max( 0, $offset );
 
 		$results = $wpdb->get_results(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- the placeholders are in {$where}, built with $params just above.
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- the placeholders are in {$where}, built with $params just above, and prepare() takes that array as its whole argument list.
 			$wpdb->prepare( "SELECT * FROM {$table} WHERE ( {$where} ) ORDER BY id ASC LIMIT %d OFFSET %d", $params )
 		);
 
@@ -561,6 +606,7 @@ class Submission {
 
 		if ( $deleted && $submission ) {
 			Response_Summary::invalidate( (int) $submission->form_id );
+			self::flush_cache();
 			self::fire_deleted( $id, $submission );
 		}
 

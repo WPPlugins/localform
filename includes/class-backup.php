@@ -368,5 +368,6 @@ class Backup {
 		$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE form_id = %d", $form_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 		Response_Summary::invalidate( $form_id );
+		Submission::flush_cache();
 	}
 }

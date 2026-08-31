@@ -43,8 +43,218 @@ class Security {
 				'rate_limit_window'        => 3600,
 				'duplicate_check_enabled'  => 1,
 				'duplicate_check_window'   => 300,
+				'min_fill_seconds'         => 3,
 			]
 		);
+	}
+
+	/**
+	 * The security settings in force for a form.
+	 *
+	 * The site-wide settings, unless the form carries overrides of its own -
+	 * see Form::security_overrides(). Per-form overrides exist because one
+	 * number cannot fit every form on a site: a public contact form and an
+	 * internal request form that ten colleagues share one office IP address
+	 * want opposite rate limits, and before this they had to share one.
+	 *
+	 * @param int $form_id Form to resolve for, or 0 for the site-wide values.
+	 * @return array Settings array.
+	 */
+	public static function settings( int $form_id = 0 ): array {
+		$settings = Settings::get_settings();
+
+		if ( $form_id > 0 ) {
+			$form = Form::get( $form_id );
+
+			if ( $form ) {
+				$overrides = Form::security_overrides( $form );
+
+				if ( $overrides ) {
+					$settings = array_merge( $settings, $overrides );
+				}
+			}
+		}
+
+		/**
+		 * Filters the security settings in force for a form.
+		 *
+		 * Runs after any per-form overrides have been merged over the
+		 * site-wide values, so a callback here has the final say.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param array $settings Resolved settings.
+		 * @param int   $form_id  Form being resolved for, or 0 site-wide.
+		 */
+		return (array) apply_filters( 'localform_security_settings', $settings, $form_id );
+	}
+
+	/**
+	 * Largest submitted payload the plugin will look at, in bytes.
+	 *
+	 * PHP's own post_max_size decides what arrives; this decides what is worth
+	 * storing, emailing and posting to a webhook. Without it, one request can
+	 * put megabytes into a submission row, and every notification and webhook
+	 * delivery carries it again.
+	 */
+	public static function max_request_bytes(): int {
+		/**
+		 * Filters the largest accepted submission payload, in bytes.
+		 *
+		 * Measured over the submitted answers only. Raise it on a form that
+		 * legitimately collects very long answers.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param int $bytes Maximum payload size. Default 512 KB.
+		 */
+		return max( 1024, (int) apply_filters( 'localform_max_request_bytes', 512 * KB_IN_BYTES ) );
+	}
+
+	/**
+	 * Most submitted values a single request may contain.
+	 *
+	 * A long survey is a hundred questions, not thousands; anything past this
+	 * is a request built to make the sanitizer walk a huge structure.
+	 */
+	public static function max_request_fields(): int {
+		/**
+		 * Filters how many submitted values one request may contain.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param int $count Maximum number of values. Default 500.
+		 */
+		return max( 1, (int) apply_filters( 'localform_max_request_fields', 500 ) );
+	}
+
+	/**
+	 * How deeply a submitted payload may nest.
+	 *
+	 * Core's own deepest field is two levels (`localform[dates][start]`); an
+	 * add-on field type might use three. Anything past this is a payload
+	 * shaped to make a recursive walk expensive.
+	 */
+	public static function max_request_depth(): int {
+		/**
+		 * Filters the maximum nesting depth of a submitted payload.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param int $depth Maximum depth. Default 6.
+		 */
+		return max( 1, (int) apply_filters( 'localform_max_request_depth', 6 ) );
+	}
+
+	/**
+	 * Whether a raw submitted payload is small enough to process.
+	 *
+	 * Runs before sanitize_request(), which is itself a recursive walk over
+	 * whatever arrived - so this has to be the cheap check that decides
+	 * whether the expensive one runs at all. It counts as it goes and stops at
+	 * the first limit it passes rather than measuring the whole structure.
+	 *
+	 * @param mixed $value Raw submitted value, straight from $_POST.
+	 * @return bool True when the payload is within every limit.
+	 */
+	public static function request_within_limits( $value ): bool {
+		$bytes  = 0;
+		$fields = 0;
+
+		return self::walk_within_limits(
+			$value,
+			1,
+			self::max_request_depth(),
+			self::max_request_bytes(),
+			self::max_request_fields(),
+			$bytes,
+			$fields
+		);
+	}
+
+	/**
+	 * @param mixed $value      Value being measured.
+	 * @param int   $depth      Current nesting level, 1-based.
+	 * @param int   $max_depth  Deepest level allowed.
+	 * @param int   $max_bytes  Total byte budget.
+	 * @param int   $max_fields Total value-count budget.
+	 * @param int   $bytes      Running byte total, by reference.
+	 * @param int   $fields     Running value count, by reference.
+	 */
+	private static function walk_within_limits( $value, int $depth, int $max_depth, int $max_bytes, int $max_fields, int &$bytes, int &$fields ): bool {
+		if ( $depth > $max_depth ) {
+			return false;
+		}
+
+		if ( is_array( $value ) ) {
+			foreach ( $value as $key => $item ) {
+				// Keys count too: they become field names, and a payload can
+				// be made of nothing but them.
+				$bytes += strlen( (string) $key );
+
+				if ( $bytes > $max_bytes ) {
+					return false;
+				}
+
+				if ( ! self::walk_within_limits( $item, $depth + 1, $max_depth, $max_bytes, $max_fields, $bytes, $fields ) ) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		++$fields;
+		if ( $fields > $max_fields ) {
+			return false;
+		}
+
+		if ( is_scalar( $value ) ) {
+			$bytes += strlen( (string) $value );
+		}
+
+		return $bytes <= $max_bytes;
+	}
+
+	/**
+	 * The longest answer a field accepts, in characters.
+	 *
+	 * A field can set its own limit in the builder; without one it falls back
+	 * to a per-type default. Enforced on the server and mirrored into the
+	 * rendered control's maxlength attribute, so somebody typing runs out of
+	 * room rather than being told off after submitting.
+	 *
+	 * @param array $field Sanitized field definition.
+	 * @return int Maximum length in characters, or 0 for no limit.
+	 */
+	public static function field_max_length( array $field ): int {
+		$own = isset( $field['max_length'] ) ? (int) $field['max_length'] : 0;
+
+		if ( $own > 0 ) {
+			return $own;
+		}
+
+		$defaults = [
+			'textarea' => 5000,
+			// The longest address RFC 5321 allows, so a valid one always fits.
+			'email'    => 254,
+			'phone'    => 25,
+		];
+
+		$default = $defaults[ $field['type'] ?? '' ] ?? 1000;
+
+		/**
+		 * Filters the maximum length accepted for a field's answer.
+		 *
+		 * Return 0 to accept any length. A field with its own limit set in the
+		 * builder never reaches this filter.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param int   $length Maximum length in characters.
+		 * @param array $field  Sanitized field definition.
+		 */
+		return max( 0, (int) apply_filters( 'localform_field_max_length', $default, $field ) );
 	}
 
 	/**
@@ -59,20 +269,26 @@ class Security {
 	public static function allowed_field_html(): array {
 		return [
 			'div'      => [
-				'class'           => true,
-				'id'              => true,
-				'data-field-name' => true,
-				'data-required'   => true,
-				'role'            => true,
+				'class'            => true,
+				'id'               => true,
+				'data-field-name'  => true,
+				'data-required'    => true,
+				'role'             => true,
+				'aria-labelledby'  => true,
+				'aria-describedby' => true,
+				'aria-required'    => true,
 			],
 			'span'     => [
-				'class'      => true,
+				'class'       => true,
+				'id'          => true,
 				'aria-hidden' => true,
-				'role'       => true,
+				'aria-live'   => true,
+				'role'        => true,
 			],
 			'label'    => [
 				'class' => true,
 				'for'   => true,
+				'id'    => true,
 			],
 			'input'    => [
 				'type'          => true,
@@ -81,9 +297,13 @@ class Security {
 				'name'          => true,
 				'value'         => true,
 				'placeholder'   => true,
-				'required'      => true,
-				'aria-required' => true,
-				'checked'       => true,
+				'required'         => true,
+				'aria-required'    => true,
+				'aria-describedby' => true,
+				'aria-labelledby'  => true,
+				'aria-label'       => true,
+				'aria-invalid'     => true,
+				'checked'          => true,
 				'min'           => true,
 				'max'           => true,
 				'step'          => true,
@@ -95,24 +315,31 @@ class Security {
 				'maxlength'     => true,
 			],
 			'select'   => [
-				'class'         => true,
-				'id'            => true,
-				'name'          => true,
-				'required'      => true,
-				'aria-required' => true,
+				'class'            => true,
+				'id'               => true,
+				'name'             => true,
+				'required'         => true,
+				'aria-required'    => true,
+				'aria-describedby' => true,
+				'aria-label'       => true,
+				'aria-invalid'     => true,
 			],
 			'option'   => [
 				'value'    => true,
 				'selected' => true,
 			],
 			'textarea' => [
-				'class'         => true,
-				'id'            => true,
-				'name'          => true,
-				'placeholder'   => true,
-				'required'      => true,
-				'aria-required' => true,
-				'rows'          => true,
+				'class'            => true,
+				'id'               => true,
+				'name'             => true,
+				'placeholder'      => true,
+				'required'         => true,
+				'aria-required'    => true,
+				'aria-describedby' => true,
+				'aria-label'       => true,
+				'aria-invalid'     => true,
+				'rows'             => true,
+				'maxlength'        => true,
 			],
 		];
 	}
@@ -161,7 +388,7 @@ class Security {
 	 * @return string HTML markup.
 	 */
 	public static function render_honeypot( int $form_id = 0 ): string {
-		if ( ! self::is_honeypot_enabled() ) {
+		if ( ! self::is_honeypot_enabled( $form_id ) ) {
 			return '';
 		}
 
@@ -191,8 +418,8 @@ class Security {
 	 *
 	 * @return bool True if clean, false if a bot filled it.
 	 */
-	public static function verify_honeypot(): bool {
-		if ( ! self::is_honeypot_enabled() ) {
+	public static function verify_honeypot( int $form_id = 0 ): bool {
+		if ( ! self::is_honeypot_enabled( $form_id ) ) {
 			return true;
 		}
 
@@ -223,9 +450,8 @@ class Security {
 	/**
 	 * Whether submissions must carry a valid token issued by issue_token().
 	 */
-	public static function is_bot_token_enabled(): bool {
-		$settings = Settings::get_settings();
-		return ! empty( $settings['enable_bot_token'] );
+	public static function is_bot_token_enabled( int $form_id = 0 ): bool {
+		return ! empty( self::settings( $form_id )['enable_bot_token'] );
 	}
 
 	/**
@@ -262,7 +488,7 @@ class Security {
 	 *                codes 'missing', 'invalid', 'too_fast' or 'expired'.
 	 */
 	public static function verify_token( int $form_id, string $token ): string {
-		if ( ! self::is_bot_token_enabled() ) {
+		if ( ! self::is_bot_token_enabled( $form_id ) ) {
 			return '';
 		}
 
@@ -295,7 +521,7 @@ class Security {
 			return 'expired';
 		}
 
-		if ( $elapsed < self::min_fill_seconds() ) {
+		if ( $elapsed < self::min_fill_seconds( $form_id ) ) {
 			return 'too_fast';
 		}
 
@@ -307,19 +533,24 @@ class Security {
 	 * loading and submitting it. Scripts routinely post in well under a
 	 * second; people do not.
 	 */
-	public static function min_fill_seconds(): int {
+	public static function min_fill_seconds( int $form_id = 0 ): int {
+		$seconds = (int) ( self::settings( $form_id )['min_fill_seconds'] ?? 3 );
+
 		/**
 		 * Filters the minimum seconds between a form loading and being submitted.
 		 *
 		 * Submissions faster than this are rejected as automated. Raise it on a
 		 * form that always takes a while to fill in; lower it (or set 0 to
 		 * disable the timing check alone) if legitimate submissions are caught.
+		 * The value passed in is the site setting, or the form's own override.
 		 *
 		 * @since 2.2.0
+		 * @since 2.7.0 Carries the configured value and the form id.
 		 *
 		 * @param int $seconds Minimum fill time. Default 3.
+		 * @param int $form_id Form being submitted, or 0 when not known.
 		 */
-		return max( 0, (int) apply_filters( 'localform_min_fill_seconds', 3 ) );
+		return max( 0, (int) apply_filters( 'localform_min_fill_seconds', $seconds, $form_id ) );
 	}
 
 	/**
@@ -404,7 +635,7 @@ class Security {
 	 * @return bool True if the submission should be blocked.
 	 */
 	public static function is_rate_limited( int $form_id ): bool {
-		$settings = Settings::get_settings();
+		$settings = self::settings( $form_id );
 		if ( empty( $settings['rate_limit_enabled'] ) ) {
 			return false;
 		}
@@ -426,7 +657,7 @@ class Security {
 	 * @param int $form_id Form ID.
 	 */
 	public static function record_rate_limit( int $form_id ): void {
-		$settings = Settings::get_settings();
+		$settings = self::settings( $form_id );
 		if ( empty( $settings['rate_limit_enabled'] ) ) {
 			return;
 		}
@@ -462,10 +693,22 @@ class Security {
 			return;
 		}
 
-		$window  = max( 60, (int) ( Settings::get_settings()['rate_limit_window'] ?? 3600 ) );
+		$window  = max( 60, (int) ( self::settings( $form_id )['rate_limit_window'] ?? 3600 ) );
 		$current = (int) get_transient( $key );
 
 		set_transient( $key, $current + 1, $window );
+	}
+
+	/**
+	 * How many automation-shaped rejections this client has collected for a
+	 * form, within the rate-limiting window.
+	 *
+	 * @param int $form_id Form ID.
+	 */
+	public static function spam_signal_count( int $form_id ): int {
+		$key = self::spam_signal_key( $form_id );
+
+		return '' === $key ? 0 : (int) get_transient( $key );
 	}
 
 	/**
@@ -476,18 +719,13 @@ class Security {
 	 * @return bool True if the submission should be blocked.
 	 */
 	public static function is_blocked( int $form_id ): bool {
-		$key = self::spam_signal_key( $form_id );
-		if ( '' === $key ) {
-			return false;
-		}
-
-		return (int) get_transient( $key ) >= self::spam_block_threshold();
+		return self::spam_signal_count( $form_id ) >= self::spam_block_threshold( $form_id );
 	}
 
 	/**
 	 * Number of spam signals from one client before it is blocked outright.
 	 */
-	public static function spam_block_threshold(): int {
+	public static function spam_block_threshold( int $form_id = 0 ): int {
 		/**
 		 * Filters how many spam signals a client may trip before being blocked.
 		 *
@@ -495,10 +733,12 @@ class Security {
 		 * automation-shaped rejections count - see record_spam_signal().
 		 *
 		 * @since 2.2.0
+		 * @since 2.7.0 Carries the form id.
 		 *
 		 * @param int $threshold Number of signals. Default 5.
+		 * @param int $form_id   Form being submitted, or 0 when not known.
 		 */
-		return max( 1, (int) apply_filters( 'localform_spam_block_threshold', 5 ) );
+		return max( 1, (int) apply_filters( 'localform_spam_block_threshold', 5, $form_id ) );
 	}
 
 	/**
@@ -509,7 +749,7 @@ class Security {
 	 * @return bool True if this looks like a duplicate.
 	 */
 	public static function is_duplicate( int $form_id, array $data ): bool {
-		$settings = Settings::get_settings();
+		$settings = self::settings( $form_id );
 		if ( empty( $settings['duplicate_check_enabled'] ) ) {
 			return false;
 		}
@@ -525,7 +765,7 @@ class Security {
 	 * @param array $data    Sanitized submission data.
 	 */
 	public static function record_duplicate( int $form_id, array $data ): void {
-		$settings = Settings::get_settings();
+		$settings = self::settings( $form_id );
 		if ( empty( $settings['duplicate_check_enabled'] ) ) {
 			return;
 		}
@@ -579,9 +819,8 @@ class Security {
 		return '';
 	}
 
-	private static function is_honeypot_enabled(): bool {
-		$settings = Settings::get_settings();
-		return ! empty( $settings['enable_honeypot'] );
+	private static function is_honeypot_enabled( int $form_id = 0 ): bool {
+		return ! empty( self::settings( $form_id )['enable_honeypot'] );
 	}
 
 	/**

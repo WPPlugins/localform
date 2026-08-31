@@ -39,6 +39,8 @@ class Admin {
 		add_action( 'admin_post_localform_toggle_accepting', [ self::class, 'toggle_accepting' ] );
 		add_action( 'admin_post_localform_send_test_email', [ self::class, 'send_test_email' ] );
 		add_action( 'admin_post_localform_dismiss_email_failure', [ self::class, 'dismiss_email_failure' ] );
+		add_action( 'admin_post_localform_clear_spam_log', [ self::class, 'clear_spam_log' ] );
+		add_action( 'wp_ajax_localform_preview_form', [ self::class, 'preview_form' ] );
 		add_action( 'admin_notices', [ self::class, 'render_email_failure_notice' ] );
 		add_action( 'admin_footer', [ self::class, 'print_docs_link_script' ] );
 	}
@@ -76,6 +78,11 @@ class Admin {
 			'localform-edit',
 			[ self::class, 'render_edit_page' ]
 		);
+
+		// Beside Add New, because it is the other way of starting a form:
+		// somebody arriving with forms already built elsewhere is at the same
+		// point in the same job as somebody about to build one.
+		Import_Page::register_menu();
 
 		add_submenu_page(
 			'localform',
@@ -202,6 +209,32 @@ class Admin {
 			true
 		);
 
+		// The preview posts the builder's own form element, so it needs nothing
+		// from admin.js beyond that element existing - but it is loaded after
+		// it anyway, so a preview can never be opened on a builder that has not
+		// finished wiring itself up.
+		wp_enqueue_script(
+			'localform-preview',
+			LOCALFORM_PLUGIN_URL . 'assets/admin/preview.js',
+			[ 'jquery', 'localform-admin' ],
+			LOCALFORM_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'localform-preview',
+			'localform_preview',
+			[
+				'ajax_url' => admin_url( 'admin-ajax.php' ),
+				'action'   => 'localform_preview_form',
+				'nonce'    => wp_create_nonce( 'localform_preview_form' ),
+				'strings'  => [
+					'loading' => __( 'Building the preview...', 'localform' ),
+					'error'   => __( 'The preview could not be built. Save the form and try again.', 'localform' ),
+				],
+			]
+		);
+
 		// Loaded after localform-admin so the diagram can reuse the icons the
 		// builder's type picker renders, and after its localized strings.
 		wp_enqueue_script(
@@ -240,6 +273,14 @@ class Admin {
 					'remove_image'        => __( 'Remove image', 'localform' ),
 					'remove_tag'          => __( 'Remove tag', 'localform' ),
 					'rating_scale'        => __( 'Rating scale', 'localform' ),
+					// Headings over the form builder's settings section menu.
+					'settings_group_form'     => __( 'Form', 'localform' ),
+					'settings_group_event'    => __( 'Event & booking', 'localform' ),
+					'settings_group_responses' => __( 'Responses', 'localform' ),
+					'settings_group_more'     => __( 'More', 'localform' ),
+					'max_length'          => __( 'Maximum length', 'localform' ),
+					'max_length_default'  => __( 'Default', 'localform' ),
+					'max_length_help'     => __( 'Characters. Leave empty for the default for this field type.', 'localform' ),
 					'rating_style'        => __( 'Rating style', 'localform' ),
 					'search_types'        => __( 'Search types', 'localform' ),
 					'no_matching_types'   => __( 'No matching types', 'localform' ),
@@ -313,21 +354,23 @@ class Admin {
 	/**
 	 * The "start from a template" row above the forms list.
 	 *
-	 * Rendered open on a site with no forms yet - the blank builder is the
-	 * hardest screen to start from - and collapsed once there is at least one
-	 * form, where it would otherwise be in the way of the list.
-	 *
-	 * @param bool $expanded Whether to render it open.
+	 * Always collapsed, because the list is behind it. A site with no forms at
+	 * all never reaches this: it gets render_first_run_page(), where the same
+	 * templates are the screen rather than a disclosure above it.
 	 */
-	private static function render_template_picker( bool $expanded ): void {
+	private static function render_template_picker(): void {
 		$templates = Templates::all();
 		if ( empty( $templates ) ) {
 			return;
 		}
 		?>
-		<details class="localform-template-picker"<?php echo $expanded ? ' open' : ''; ?>>
+		<details class="localform-template-picker">
 			<summary><?php esc_html_e( 'Start from a template', 'localform' ); ?></summary>
 			<p class="description"><?php esc_html_e( 'Opens the builder with the questions already filled in. Nothing is saved until you hit Save, and every question stays editable.', 'localform' ); ?></p>
+			<p class="description">
+				<?php esc_html_e( 'Already built the form somewhere else?', 'localform' ); ?>
+				<a href="<?php echo esc_url( Import_Page::url() ); ?>"><?php esc_html_e( 'Import it from Contact Form 7, WPForms or Google Forms.', 'localform' ); ?></a>
+			</p>
 			<div class="localform-template-cards">
 				<?php foreach ( $templates as $slug => $template ) : ?>
 					<a class="localform-template-card" href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit&template=' . rawurlencode( (string) $slug ) ) ); ?>">
@@ -341,6 +384,52 @@ class Admin {
 				</a>
 			</div>
 		</details>
+		<?php
+	}
+
+	/**
+	 * What a site with no forms at all sees in place of the list.
+	 *
+	 * The list is the wrong shape for this moment: six column headings
+	 * describing things there is nothing to put in, wrapping the single row
+	 * that says so, under a disclosure the reader has to open before the
+	 * screen offers them anything. Here the templates are the screen. The
+	 * table comes back with the first form and never looks like this again.
+	 */
+	private static function render_first_run_page(): void {
+		?>
+		<div class="wrap localform-admin-page localform-first-run">
+			<?php self::render_brand_strip(); ?>
+			<h1><?php esc_html_e( 'Create your first form', 'localform' ); ?></h1>
+			<p class="localform-first-run-lead">
+				<?php esc_html_e( 'Pick a starting point below. It opens the builder with the questions already written, and every one of them stays yours to rename, reorder or delete. Nothing is saved until you press Save.', 'localform' ); ?>
+			</p>
+			<div class="localform-template-cards">
+				<?php foreach ( Templates::all() as $slug => $template ) : ?>
+					<a class="localform-template-card" href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit&template=' . rawurlencode( (string) $slug ) ) ); ?>">
+						<strong><?php echo esc_html( (string) $template['label'] ); ?></strong>
+						<span><?php echo esc_html( (string) $template['description'] ); ?></span>
+					</a>
+				<?php endforeach; ?>
+				<a class="localform-template-card localform-template-card--blank" href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit' ) ); ?>">
+					<strong><?php esc_html_e( 'Blank form', 'localform' ); ?></strong>
+					<span><?php esc_html_e( 'Start with nothing and add your own questions.', 'localform' ); ?></span>
+				</a>
+			</div>
+			<p class="localform-first-run-footer">
+				<?php
+				printf(
+					/* translators: %s: link to the documentation, already wrapped in an anchor. */
+					esc_html__( 'Saving a form publishes it at a link you can send to anyone, and its answers stay on this site. %s', 'localform' ),
+					sprintf(
+						'<a href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
+						esc_url( self::DOCS_URL ),
+						esc_html__( 'Read the documentation', 'localform' )
+					)
+				);
+				?>
+			</p>
+		</div>
 		<?php
 	}
 
@@ -358,12 +447,23 @@ class Admin {
 		if ( '' !== $active_tag ) {
 			$forms = array_filter( $forms, fn( $form ) => in_array( $active_tag, (array) $form->tags, true ) );
 		}
+
+		// A site that has never had a form gets the first-run screen instead of
+		// the list. Only for someone who could act on it: a viewer waiting for
+		// a form to be built still gets the list they know, empty. A tag filter
+		// that happens to match nothing is a different thing entirely and keeps
+		// the table, which is what says the filter is the reason.
+		if ( $can_manage && empty( $forms ) && '' === $active_tag ) {
+			self::render_first_run_page();
+			return;
+		}
 		?>
 		<div class="wrap localform-admin-page">
 			<?php self::render_brand_strip(); ?>
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Forms', 'localform' ); ?></h1>
 			<?php if ( $can_manage ) : ?>
 				<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-edit' ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add New', 'localform' ); ?></a>
+				<a href="<?php echo esc_url( Import_Page::url() ); ?>" class="page-title-action"><?php esc_html_e( 'Import', 'localform' ); ?></a>
 				<?php
 				/**
 				 * Fires after the "Add New" button on the Forms list, for an add-on
@@ -379,7 +479,7 @@ class Admin {
 			<?php endif; ?>
 			<hr class="wp-header-end">
 			<?php if ( $can_manage ) : ?>
-				<?php self::render_template_picker( empty( $forms ) && '' === $active_tag ); ?>
+				<?php self::render_template_picker(); ?>
 			<?php endif; ?>
 			<?php if ( ! empty( $all_tags ) ) : ?>
 				<form method="get" class="localform-tag-filter">
@@ -550,6 +650,7 @@ class Admin {
 		$status            = $form ? $form->status : 'publish';
 		$fields            = $form ? $form->fields : ( $starter ? Templates::fields( $template ) : [] );
 		$max_submissions   = $form ? ( $form->max_submissions ?? '' ) : '';
+		$show_places_left  = $form ? ! empty( $form->show_places_left ) : false;
 		$closed_message    = $form ? ( $form->closed_message ?? '' ) : '';
 		$accepting_responses = $form ? Form::accepts_responses( $form ) : true;
 		$access              = $form ? Form::access_mode( $form ) : 'public';
@@ -564,6 +665,14 @@ class Admin {
 		// Light mode hides the delivery details; a form without its own choice
 		// follows the site-wide default.
 		$light_mode    = Form::is_light_mode( $form );
+		// The form's own spam settings, if it has any. A form that follows
+		// the site starts the panel from the site's own values, so switching
+		// the override on shows what it is about to take over rather than a
+		// row of unrelated defaults.
+		$security_overrides = $form ? Form::security_overrides( $form ) : [];
+		$security           = array_merge( Settings::get_settings(), $security_overrides );
+		$security_override  = ! empty( $security_overrides );
+
 		// A form that was never a quiz starts from the defaults rather than
 		// from every switch off; see Quiz::sanitize_settings(). A starter
 		// template may say it is a quiz, and only has to name what it differs
@@ -599,11 +708,64 @@ class Admin {
 			<h1 class="screen-reader-text"><?php echo $form_id ? esc_html__( 'Edit form', 'localform' ) : esc_html__( 'Add New Form', 'localform' ); ?></h1>
 			<hr class="wp-header-end">
 
-			<?php if ( isset( $_GET['saved'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice for an already-verified save. ?>
-				<div class="notice notice-success is-dismissible">
-					<p><?php esc_html_e( 'Form saved.', 'localform' ); ?></p>
-				</div>
-			<?php endif; ?>
+			<?php
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice for an already-verified save.
+			if ( isset( $_GET['saved'] ) ) :
+				// The first form a site saves is the one save where "Form
+				// saved." is not enough. It is published and reachable from
+				// this second, and every way of getting to it - the link, the
+				// shortcode, the check that its notification email actually
+				// leaves the server - is behind a control this user has not
+				// met yet. Shown once, decided from the form count rather
+				// than from a stored flag, so there is nothing to reset and
+				// nothing that can show a second time.
+				if ( ! empty( $page_url ) && Onboarding::is_first_form() ) :
+					$first_embed = sprintf( '[localform id="%d"]', $form_id );
+					?>
+					<div class="notice notice-success is-dismissible localform-first-save">
+						<p class="localform-first-save-title"><?php esc_html_e( 'Your form is saved and live. Here is how to use it.', 'localform' ); ?></p>
+						<ol class="localform-first-save-steps">
+							<li>
+								<span class="localform-first-save-step"><?php esc_html_e( 'Send people this link', 'localform' ); ?></span>
+								<span class="localform-first-save-row">
+									<code><?php echo esc_html( $page_url ); ?></code>
+									<button type="button" class="button button-small localform-share-copy" data-copy="<?php echo esc_attr( $page_url ); ?>"><?php esc_html_e( 'Copy', 'localform' ); ?></button>
+									<a class="button button-small" href="<?php echo esc_url( $page_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open', 'localform' ); ?></a>
+								</span>
+							</li>
+							<li>
+								<span class="localform-first-save-step"><?php esc_html_e( 'Or show it inside a page you already have', 'localform' ); ?></span>
+								<span class="localform-first-save-row">
+									<code><?php echo esc_html( $first_embed ); ?></code>
+									<button type="button" class="button button-small localform-share-copy" data-copy="<?php echo esc_attr( $first_embed ); ?>"><?php esc_html_e( 'Copy', 'localform' ); ?></button>
+								</span>
+							</li>
+							<?php
+							// Only worth raising while the form is actually set
+							// to email someone. Silent mail is the failure this
+							// plugin cannot see from here, and the first
+							// response is a bad time to discover it.
+							if ( ! empty( $notifications['admin_enabled'] ) ) :
+								?>
+								<li>
+									<span class="localform-first-save-step"><?php esc_html_e( 'Check that responses will reach you', 'localform' ); ?></span>
+									<span class="localform-first-save-row">
+										<span class="description"><?php esc_html_e( 'This form emails you whenever someone answers it. Plenty of hosts send no mail at all, and the only way to find out is to try it.', 'localform' ); ?></span>
+										<a class="button button-small" href="<?php echo esc_url( admin_url( 'admin.php?page=localform-settings&section=email' ) ); ?>"><?php esc_html_e( 'Send a test email', 'localform' ); ?></a>
+									</span>
+								</li>
+							<?php endif; ?>
+						</ol>
+						<p class="localform-first-save-footer"><?php esc_html_e( 'The share button in the bar above has all of this again whenever you need it.', 'localform' ); ?></p>
+					</div>
+				<?php else : ?>
+					<div class="notice notice-success is-dismissible">
+						<p><?php esc_html_e( 'Form saved.', 'localform' ); ?></p>
+					</div>
+					<?php
+				endif;
+			endif;
+			?>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<?php wp_nonce_field( 'localform_save_form', 'localform_save_form_nonce' ); ?>
@@ -694,6 +856,10 @@ class Admin {
 						 */
 						do_action( 'localform_builder_actions', $form );
 						?>
+
+						<button type="button" class="localform-icon-btn localform-preview-btn" id="localform-preview-btn" aria-pressed="false" aria-controls="localform-preview" title="<?php esc_attr_e( 'Preview', 'localform' ); ?>">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.75" stroke="currentColor" stroke-width="1.4"/></svg>
+						</button>
 
 						<button type="button" class="localform-icon-btn localform-diagram-btn" id="localform-diagram-btn" aria-pressed="false" aria-controls="localform-diagram" title="<?php esc_attr_e( 'Diagram view', 'localform' ); ?>">
 							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="2.5" y="16.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="14.5" y="16.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M12 7.5v4.5M6 16.5V12h12v4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -837,13 +1003,35 @@ class Admin {
 						<!-- Diagram view: a read-only overview of sections and
 						     the logic between questions, built client-side from
 						     the builder cards so it follows unsaved edits. -->
-						<div class="localform-diagram" id="localform-diagram" hidden>
+						<div class="localform-diagram localform-canvas-view" id="localform-diagram" hidden>
 							<div class="localform-diagram-inner">
 								<div class="localform-diagram-head">
 									<h2><?php esc_html_e( 'Form diagram', 'localform' ); ?></h2>
 									<p><?php esc_html_e( 'An overview of your sections and the questions in each one. Select a question to open it in the builder.', 'localform' ); ?></p>
 								</div>
 								<div class="localform-diagram-flow"></div>
+							</div>
+						</div>
+
+						<!-- Preview: the real front-end render of whatever the
+						     builder is holding right now, unsaved edits and all,
+						     inside an iframe so wp-admin's styling stays out of
+						     it and its inputs stay out of the next save. -->
+						<div class="localform-preview localform-canvas-view" id="localform-preview" hidden>
+							<div class="localform-preview-bar">
+								<div class="localform-preview-bar-text">
+									<h2><?php esc_html_e( 'Preview', 'localform' ); ?></h2>
+									<p><?php esc_html_e( 'What visitors see, including edits you have not saved. Nothing filled in here is sent or stored.', 'localform' ); ?></p>
+								</div>
+								<div class="localform-preview-widths" role="group" aria-label="<?php esc_attr_e( 'Preview width', 'localform' ); ?>">
+									<button type="button" class="localform-preview-width is-active" data-width="desktop" aria-pressed="true"><?php esc_html_e( 'Desktop', 'localform' ); ?></button>
+									<button type="button" class="localform-preview-width" data-width="mobile" aria-pressed="false"><?php esc_html_e( 'Mobile', 'localform' ); ?></button>
+								</div>
+							</div>
+							<div class="localform-preview-notices" hidden></div>
+							<div class="localform-preview-stage">
+								<p class="localform-preview-status" role="status" hidden></p>
+								<iframe class="localform-preview-frame" title="<?php esc_attr_e( 'Form preview', 'localform' ); ?>" hidden></iframe>
 							</div>
 						</div>
 					</div>
@@ -868,7 +1056,8 @@ class Admin {
 									<input type="text" name="slug" id="localform_slug" value="<?php echo esc_attr( $slug ); ?>" required>
 								</div>
 							</p>
-							<p>
+							<?php // Hidden, never dropped: the tag inputs still post, so a form keeps the tags it has. ?>
+							<p <?php Builder_Features::print_row_attributes( 'tags' ); ?>>
 								<label for="localform_tags_input"><?php esc_html_e( 'Tags', 'localform' ); ?></label>
 								<div class="localform-tags-field">
 									<div class="localform-tags-list">
@@ -937,7 +1126,7 @@ class Admin {
 
 						<?php self::render_settings_section_event( $form ); ?>
 
-						<div class="localform-settings-card" id="localform-section-form-access">
+						<div <?php Builder_Features::print_card_attributes( 'access' ); ?> id="localform-section-form-access">
 						<h3><?php esc_html_e( 'Access', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<fieldset class="localform-access-modes">
@@ -991,7 +1180,7 @@ class Admin {
 						</div>
 						</div>
 
-						<div class="localform-settings-card" id="localform-section-limits">
+						<div <?php Builder_Features::print_card_attributes( 'limits' ); ?> id="localform-section-limits">
 						<h3><?php esc_html_e( 'Registration Limits', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<p>
@@ -1007,6 +1196,15 @@ class Admin {
 								<label for="localform_max_submissions"><?php esc_html_e( 'Maximum registrations', 'localform' ); ?></label>
 								<input type="number" name="max_submissions" id="localform_max_submissions" value="<?php echo esc_attr( $max_submissions ); ?>" min="1" step="1">
 								<span class="description"><?php esc_html_e( 'Leave empty for unlimited. Requires "Save submissions in WordPress".', 'localform' ); ?></span>
+							</p>
+							<p>
+								<?php // Always posted, so unticking it is stored as the choice it is. ?>
+								<input type="hidden" name="show_places_left" value="0">
+								<label class="localform-toggle" for="localform_show_places_left">
+									<input type="checkbox" class="localform-switch-input" id="localform_show_places_left" name="show_places_left" value="1" <?php checked( $show_places_left ); ?>>
+									<?php esc_html_e( 'Show how many places are left', 'localform' ); ?>
+								</label>
+								<span class="description"><?php esc_html_e( 'Prints "12 places left" with the event facts, counting down as registrations arrive. Off by default: on an event with two hundred seats and three registrations, saying so in public advertises how empty it is.', 'localform' ); ?></span>
 							</p>
 							<p>
 								<label for="localform_registration_opens"><?php esc_html_e( 'Registration opens', 'localform' ); ?></label>
@@ -1025,7 +1223,90 @@ class Admin {
 						</div>
 						</div>
 
-						<div class="localform-settings-card" id="localform-section-quiz">
+						<div <?php Builder_Features::print_card_attributes( 'spam' ); ?> id="localform-section-spam">
+						<h3><?php esc_html_e( 'Spam Protection', 'localform' ); ?></h3>
+						<div class="localform-form-settings">
+							<p>
+								<?php // Always posted, so switching the override back off is stored as the choice it is. ?>
+								<input type="hidden" name="security[submitted]" value="1">
+								<label class="localform-toggle" for="localform_security_override">
+									<input type="checkbox" class="localform-switch-input" id="localform_security_override" name="security[override]" value="1" <?php checked( $security_override ); ?>>
+									<?php esc_html_e( 'Give this form its own spam settings', 'localform' ); ?>
+								</label>
+								<span class="description">
+									<?php esc_html_e( 'Off means the form follows Settings - Security, which is right for almost every form. Switch it on for the exceptions: a form your colleagues all fill in from one office address, or the one public form that keeps getting hit.', 'localform' ); ?>
+									<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-settings&section=security' ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Open the site settings', 'localform' ); ?></a>
+								</span>
+							</p>
+							<div class="localform-security-settings">
+								<p>
+									<label class="localform-toggle" for="localform_security_honeypot">
+										<input type="checkbox" class="localform-switch-input" id="localform_security_honeypot" name="security[enable_honeypot]" value="1" <?php checked( ! empty( $security['enable_honeypot'] ) ); ?>>
+										<?php esc_html_e( 'Enable honeypot field', 'localform' ); ?>
+									</label>
+								</p>
+								<p>
+									<label class="localform-toggle" for="localform_security_bot_token">
+										<input type="checkbox" class="localform-switch-input" id="localform_security_bot_token" name="security[enable_bot_token]" value="1" <?php checked( ! empty( $security['enable_bot_token'] ) ); ?>>
+										<?php esc_html_e( 'Require a browser check', 'localform' ); ?>
+									</label>
+								</p>
+								<p>
+									<label for="localform_security_min_fill"><?php esc_html_e( 'Minimum fill time', 'localform' ); ?></label>
+									<input type="number" id="localform_security_min_fill" name="security[min_fill_seconds]" value="<?php echo esc_attr( (string) (int) ( $security['min_fill_seconds'] ?? 3 ) ); ?>" min="0" max="600" step="1" class="small-text">
+									<?php esc_html_e( 'seconds', 'localform' ); ?>
+								</p>
+								<p>
+									<label class="localform-toggle" for="localform_security_rate_limit">
+										<input type="checkbox" class="localform-switch-input" id="localform_security_rate_limit" name="security[rate_limit_enabled]" value="1" <?php checked( ! empty( $security['rate_limit_enabled'] ) ); ?>>
+										<?php esc_html_e( 'Limit submissions per IP address', 'localform' ); ?>
+									</label>
+								</p>
+								<p>
+									<label for="localform_security_rate_max"><?php esc_html_e( 'Max submissions', 'localform' ); ?></label>
+									<input type="number" id="localform_security_rate_max" name="security[rate_limit_max_attempts]" value="<?php echo esc_attr( (string) (int) ( $security['rate_limit_max_attempts'] ?? 10 ) ); ?>" min="1" step="1" class="small-text">
+									<?php esc_html_e( 'per', 'localform' ); ?>
+									<input type="number" id="localform_security_rate_window" name="security[rate_limit_window]" value="<?php echo esc_attr( (string) (int) ( $security['rate_limit_window'] ?? 3600 ) ); ?>" min="60" step="60" class="small-text">
+									<?php esc_html_e( 'seconds', 'localform' ); ?>
+								</p>
+								<p>
+									<label class="localform-toggle" for="localform_security_duplicate">
+										<input type="checkbox" class="localform-switch-input" id="localform_security_duplicate" name="security[duplicate_check_enabled]" value="1" <?php checked( ! empty( $security['duplicate_check_enabled'] ) ); ?>>
+										<?php esc_html_e( 'Block repeated identical submissions', 'localform' ); ?>
+									</label>
+									<input type="hidden" name="security[duplicate_check_window]" value="<?php echo esc_attr( (string) (int) ( $security['duplicate_check_window'] ?? 300 ) ); ?>">
+								</p>
+								<p>
+									<label class="localform-toggle" for="localform_security_content_filter">
+										<input type="checkbox" class="localform-switch-input" id="localform_security_content_filter" name="security[content_filter_enabled]" value="1" <?php checked( ! empty( $security['content_filter_enabled'] ) ); ?>>
+										<?php esc_html_e( 'Check what was submitted', 'localform' ); ?>
+									</label>
+								</p>
+								<p>
+									<label for="localform_security_max_links"><?php esc_html_e( 'Maximum links', 'localform' ); ?></label>
+									<input type="number" id="localform_security_max_links" name="security[max_links]" value="<?php echo esc_attr( (string) (int) ( $security['max_links'] ?? 5 ) ); ?>" min="0" step="1" class="small-text">
+									<span class="description"><?php esc_html_e( 'The blocked word, email domain and IP lists stay site-wide.', 'localform' ); ?></span>
+								</p>
+								<p>
+									<label for="localform_security_captcha_mode"><?php esc_html_e( 'Challenge', 'localform' ); ?></label>
+									<select id="localform_security_captcha_mode" name="security[captcha_mode]">
+										<option value="off" <?php selected( $security['captcha_mode'] ?? 'off', 'off' ); ?>><?php esc_html_e( 'Never', 'localform' ); ?></option>
+										<option value="escalate" <?php selected( $security['captcha_mode'] ?? 'off', 'escalate' ); ?>><?php esc_html_e( 'Only after repeated spam signals', 'localform' ); ?></option>
+										<option value="always" <?php selected( $security['captcha_mode'] ?? 'off', 'always' ); ?>><?php esc_html_e( 'On every submission', 'localform' ); ?></option>
+									</select>
+									<span class="description">
+										<?php
+										echo Captcha::is_configured()
+											? esc_html__( 'Uses the provider and keys from the site settings.', 'localform' )
+											: esc_html__( 'No challenge provider is set up yet, so this has no effect until one is added in Settings - Security.', 'localform' );
+										?>
+									</span>
+								</p>
+							</div>
+						</div>
+						</div>
+
+						<div <?php Builder_Features::print_card_attributes( 'quiz' ); ?> id="localform-section-quiz">
 						<h3><?php esc_html_e( 'Quiz', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<?php // Always posted, so unticking every switch below is stored as the choice it is rather than read as "never configured". ?>
@@ -1071,7 +1352,7 @@ class Admin {
 						</div>
 
 						<?php if ( ! Settings::emails_enabled() ) : ?>
-						<div class="localform-settings-card" id="localform-section-notifications">
+						<div <?php Builder_Features::print_card_attributes( 'notifications' ); ?> id="localform-section-notifications">
 						<h3><?php esc_html_e( 'Email Notifications', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<p class="description">
@@ -1081,7 +1362,7 @@ class Admin {
 						</div>
 						</div>
 						<?php else : ?>
-						<div class="localform-settings-card" id="localform-section-notifications">
+						<div <?php Builder_Features::print_card_attributes( 'notifications' ); ?> id="localform-section-notifications">
 						<h3><?php esc_html_e( 'Email Notifications', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<p>
@@ -1113,7 +1394,7 @@ class Admin {
 							<p>
 								<label for="localform_confirmation_message"><?php esc_html_e( 'Confirmation message', 'localform' ); ?></label>
 								<textarea name="notifications[confirmation_message]" id="localform_confirmation_message" rows="4" placeholder="<?php esc_attr_e( 'Thank you for your registration.', 'localform' ); ?>"><?php echo esc_textarea( $notifications['confirmation_message'] ?? '' ); ?></textarea>
-								<span class="description"><?php esc_html_e( 'Placeholders: {form_title}, {event_date}, or any field name in braces, e.g. {first_name}. A summary of the submission is appended automatically.', 'localform' ); ?></span>
+								<span class="description"><?php esc_html_e( 'Placeholders: {form_title}, {event_date}, {event_when}, {event_time}, {event_location}, {event_url}, or any field name in braces, e.g. {first_name}. A summary of the submission is appended automatically.', 'localform' ); ?></span>
 							</p>
 							<p>
 								<label class="localform-toggle" for="localform_confirmation_ics">
@@ -1127,7 +1408,7 @@ class Admin {
 						<?php endif; ?>
 
 						<?php // Hidden in light mode, never dropped: its inputs still post, so a form keeps its custom fields (and any Pro override written into them). ?>
-						<div class="localform-settings-card localform-advanced-setting" id="localform-section-custom-fields">
+						<div <?php Builder_Features::print_card_attributes( 'custom_fields', 'localform-advanced-setting' ); ?> id="localform-section-custom-fields">
 						<h3><?php esc_html_e( 'Custom Fields', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<p class="description"><?php esc_html_e( 'These key-value pairs are sent to the webhook but are not shown in the form.', 'localform' ); ?></p>
@@ -1209,6 +1490,7 @@ class Admin {
 				'images'      => [],
 				'min_value'   => '',
 				'max_value'   => '',
+				'max_length'  => '',
 				'rating_min'  => 1,
 				'rating_max'  => 5,
 				'rating_style' => 'numbers',
@@ -1389,6 +1671,28 @@ class Admin {
 						<input type="checkbox" class="localform-switch-input" name="fields[<?php echo esc_attr( $field['id'] ); ?>][required]" value="1" <?php checked( $field['required'] ); ?>>
 						<span><?php esc_html_e( 'Required', 'localform' ); ?></span>
 					</label>
+					<?php
+					/*
+					 * Down here with Required, rather than up among the
+					 * question's own settings, for the same reason the Pro
+					 * condition and prefill toggles are: this is something you
+					 * set *about* a question, not part of asking it.
+					 *
+					 * It also earns its keep by being where the footer is -
+					 * only on the card being worked on. It applies to text,
+					 * long text, email and phone, so as a row it would be the
+					 * most repeated control in the builder and the least used
+					 * one: almost every question should keep its type's own
+					 * default, and this is for the one answer that has to be
+					 * short, or the one that has to be much longer than usual.
+					 */
+					if ( in_array( $field['type'], [ 'text', 'textarea', 'email', 'phone' ], true ) ) :
+						?>
+						<label class="localform-maxlength-control" title="<?php esc_attr_e( 'Characters. Leave empty for the default for this field type.', 'localform' ); ?>">
+							<span><?php esc_html_e( 'Maximum length', 'localform' ); ?></span>
+							<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][max_length]" value="<?php echo esc_attr( ! empty( $field['max_length'] ) ? (string) (int) $field['max_length'] : '' ); ?>" min="1" step="1" placeholder="<?php esc_attr_e( 'Default', 'localform' ); ?>">
+						</label>
+					<?php endif; ?>
 				</div>
 			</div>
 		</div>
@@ -2076,11 +2380,14 @@ class Admin {
 	public static function render_settings_section_event( ?object $form ): void {
 		$event_date      = $form ? (string) ( $form->event_date ?? '' ) : '';
 		$event_time      = $form ? (string) ( $form->event_time ?? '' ) : '';
+		$event_end_date  = $form ? (string) ( $form->event_end_date ?? '' ) : '';
+		$event_end_time  = $form ? (string) ( $form->event_end_time ?? '' ) : '';
+		$event_url       = $form ? (string) ( $form->event_url ?? '' ) : '';
 		$event_location  = $form ? (string) ( $form->event_location ?? '' ) : '';
 		$event_organizer = $form ? (string) ( $form->event_organizer ?? '' ) : '';
 		$payment_price   = $form ? (string) ( $form->payment_price ?? '' ) : '';
 		?>
-		<div class="localform-settings-card" id="localform-section-event">
+		<div <?php Builder_Features::print_card_attributes( 'event' ); ?> id="localform-section-event">
 			<h3><?php esc_html_e( 'Event Details', 'localform' ); ?></h3>
 			<div class="localform-form-settings">
 				<p>
@@ -2094,9 +2401,20 @@ class Admin {
 					<span class="description"><?php esc_html_e( 'Date and time are shown in your browser\'s format. The date visitors see follows the site language.', 'localform' ); ?></span>
 				</p>
 				<p>
+					<label for="localform_event_end_date"><?php esc_html_e( 'Ends', 'localform' ); ?></label>
+					<input type="date" name="event_end_date" id="localform_event_end_date" value="<?php echo esc_attr( $event_end_date ); ?>">
+					<input type="time" name="event_end_time" id="localform_event_end_time" value="<?php echo esc_attr( $event_end_time ); ?>">
+					<span class="description"><?php esc_html_e( 'Optional. Leave the date empty for an event that ends on the day it starts; an end time alone gives it a finishing time. This is what the calendar file people get with their confirmation runs until.', 'localform' ); ?></span>
+				</p>
+				<p>
 					<label for="localform_event_location"><?php esc_html_e( 'Location', 'localform' ); ?></label>
 					<input type="text" name="event_location" id="localform_event_location" value="<?php echo esc_attr( $event_location ); ?>">
 					<span class="description"><?php esc_html_e( 'Venue name or address shown on the form page.', 'localform' ); ?></span>
+				</p>
+				<p>
+					<label for="localform_event_url"><?php esc_html_e( 'Online link', 'localform' ); ?></label>
+					<input type="url" name="event_url" id="localform_event_url" value="<?php echo esc_attr( $event_url ); ?>" placeholder="https://">
+					<span class="description"><?php esc_html_e( 'Where an online or hybrid event is joined - a meeting link, or the page it is streamed on. It goes in the confirmation email and the calendar file, not on the public form page, so only the people who registered have it.', 'localform' ); ?></span>
 				</p>
 				<p>
 					<label for="localform_event_organizer"><?php esc_html_e( 'Organizer', 'localform' ); ?></label>
@@ -2126,6 +2444,30 @@ class Admin {
 			</div>
 		</div>
 		<?php
+		/**
+		 * Fires after the Event Details card in the form builder's Settings
+		 * tab, between cards rather than inside one.
+		 *
+		 * This is where a panel of any size belongs. `localform_admin_settings_after_event`
+		 * puts its output *inside* the Event Details card, which is right for
+		 * another line or two about the event and wrong for anything bigger:
+		 * six add-on panels stacked in there turned one card into a column
+		 * nobody could read, all of it behind a single entry in this tab's
+		 * section menu.
+		 *
+		 * Echo a `<div class="localform-settings-card" id="localform-section-...">`
+		 * with an `<h3>` in it and the section menu lists it on its own, with
+		 * its own place to jump to - the menu is built by reading the cards on
+		 * the page, so nothing has to be registered for that to happen.
+		 * Whatever the controls post is available through `localform_form_data`
+		 * and `localform_form_saved`, exactly as before. The callback is
+		 * responsible for escaping its output.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param object|null $form Current form record, or null for a new form.
+		 */
+		do_action( 'localform_admin_settings_after_event_card', $form );
 	}
 
 	/**
@@ -2241,6 +2583,23 @@ class Admin {
 							<?php echo esc_html( $s['label'] ); ?>
 						</a>
 					<?php endforeach; ?>
+					<?php
+					/**
+					 * Fires at the foot of the Settings page's section menu,
+					 * below the last section link.
+					 *
+					 * For a card belonging to the plugin rather than to a
+					 * section - a pointer, a status line, a link out. Echoed
+					 * as-is, so escape it. Anything that is a *setting*
+					 * belongs in a section of its own, registered through
+					 * `localform_settings_sections`.
+					 *
+					 * @since 2.7.0
+					 *
+					 * @param string $section Slug of the section on screen.
+					 */
+					do_action( 'localform_settings_sidebar', $section );
+					?>
 				</nav>
 				<div class="localform-settings-content">
 					<h2 class="localform-settings-content-title"><?php echo esc_html( $sections[ $section ]['label'] ); ?></h2>
@@ -2299,6 +2658,23 @@ class Admin {
 						</label>
 						<span class="description"><?php esc_html_e( 'Hides the webhook URL, the redirect URL and the custom fields in the form editor, for every form that has not set its own preference. Each form can switch light mode on or off in its General settings.', 'localform' ); ?></span>
 					</p>
+					<fieldset class="localform-builder-features">
+						<legend><?php esc_html_e( 'Features available in the form editor', 'localform' ); ?></legend>
+						<p class="description">
+							<?php esc_html_e( 'Untick a feature to take it out of the form editor for everyone on this site. Nothing a form already stores is changed or lost - a setting you hide keeps working exactly as it was, and ticking the feature again brings it back untouched.', 'localform' ); ?>
+						</p>
+						<?php // Tells sanitize() the list was on the page, so unticking every box is stored as the choice it is. ?>
+						<input type="hidden" name="localform_settings[builder_features][_submitted]" value="1">
+						<?php foreach ( Builder_Features::registry() as $slug => $feature ) : ?>
+							<p class="localform-builder-feature">
+								<label class="localform-toggle" for="localform_builder_feature_<?php echo esc_attr( $slug ); ?>">
+									<input type="checkbox" class="localform-switch-input" id="localform_builder_feature_<?php echo esc_attr( $slug ); ?>" name="localform_settings[builder_features][<?php echo esc_attr( $slug ); ?>]" value="1" <?php checked( Builder_Features::is_enabled( $slug ) ); ?>>
+									<?php echo esc_html( $feature['label'] ); ?>
+								</label>
+								<span class="description"><?php echo esc_html( $feature['description'] ); ?></span>
+							</p>
+						<?php endforeach; ?>
+					</fieldset>
 				</div>
 			</div>
 
@@ -2361,7 +2737,7 @@ class Admin {
 			</div>
 
 			<div class="localform-settings-card" id="localform-section-review-request">
-				<h3><?php esc_html_e( 'Feedback', 'localform' ); ?></h3>
+				<h3><?php esc_html_e( 'Feedback and credit', 'localform' ); ?></h3>
 				<div class="localform-form-settings">
 					<p>
 						<?php // Paired hidden field: tells sanitize() the toggle was submitted, even unchecked. ?>
@@ -2371,6 +2747,15 @@ class Admin {
 							<?php esc_html_e( 'Ask for a review on WordPress.org', 'localform' ); ?>
 						</label>
 						<span class="description"><?php esc_html_e( 'Shows one dismissible notice on the Forms and Responses screens once this site has collected 25 responses, and keeps a "Rate LocalForm" link on the Plugins row. Switch it off and LocalForm never asks. Nothing is sent anywhere either way - the link opens WordPress.org in your browser.', 'localform' ); ?></span>
+					</p>
+					<p>
+						<?php // Paired hidden field: tells sanitize() the toggle was submitted, even unchecked. ?>
+						<input type="hidden" name="localform_settings[credit_enabled]" value="0">
+						<label class="localform-toggle" for="localform_credit_enabled">
+							<input type="checkbox" class="localform-switch-input" id="localform_credit_enabled" name="localform_settings[credit_enabled]" value="1" <?php checked( Settings::credit_enabled() ); ?>>
+							<?php esc_html_e( 'Credit LocalForm under my forms', 'localform' ); ?>
+						</label>
+						<span class="description"><?php esc_html_e( 'Adds a small "Powered by LocalForm" line under every form on your site, linking to localform.dev. Off unless you switch it on, and nothing about the form changes either way. The link carries nothing about your site, and nobody who follows it is reported back to you or to us.', 'localform' ); ?></span>
 					</p>
 				</div>
 			</div>
@@ -2969,7 +3354,31 @@ class Admin {
 	 * Renders the Security settings section.
 	 */
 	public static function render_settings_section_security(): void {
-		$settings = Settings::get_settings();
+		$sub = isset( $_GET['sub'] ) ? sanitize_key( wp_unslash( $_GET['sub'] ) ) : 'config'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! in_array( $sub, [ 'config', 'log' ], true ) ) {
+			$sub = 'config';
+		}
+
+		$base_url = admin_url( 'admin.php?page=localform-settings&section=security' );
+		?>
+		<nav class="localform-settings-sub-nav" aria-label="<?php esc_attr_e( 'Security sub-sections', 'localform' ); ?>">
+			<a href="<?php echo esc_url( $base_url . '&sub=config' ); ?>"
+			   class="localform-settings-sub-nav-item<?php echo 'config' === $sub ? ' is-active' : ''; ?>">
+				<?php esc_html_e( 'Settings', 'localform' ); ?>
+			</a>
+			<a href="<?php echo esc_url( $base_url . '&sub=log' ); ?>"
+			   class="localform-settings-sub-nav-item<?php echo 'log' === $sub ? ' is-active' : ''; ?>">
+				<?php esc_html_e( 'Blocked attempts', 'localform' ); ?>
+			</a>
+		</nav>
+		<?php
+		if ( 'log' === $sub ) {
+			self::render_settings_section_spam_log();
+			return;
+		}
+
+		$settings  = Settings::get_settings();
+		$providers = Captcha::providers();
 		?>
 		<form method="post" action="options.php">
 			<?php settings_fields( 'localform_settings' ); ?>
@@ -2992,6 +3401,87 @@ class Admin {
 						</label>
 						<span class="description"><?php esc_html_e( 'Rejects submissions that never loaded the form in a browser, or that arrive within a few seconds of it loading. Invisible to visitors - there is no puzzle to solve.', 'localform' ); ?></span>
 					</p>
+					<p>
+						<label for="localform_min_fill_seconds"><?php esc_html_e( 'Minimum fill time', 'localform' ); ?></label>
+						<input type="number" id="localform_min_fill_seconds" name="localform_settings[min_fill_seconds]" value="<?php echo esc_attr( (string) (int) ( $settings['min_fill_seconds'] ?? 3 ) ); ?>" min="0" max="600" step="1" class="small-text">
+						<?php esc_html_e( 'seconds', 'localform' ); ?>
+						<span class="description"><?php esc_html_e( 'How quickly after the form loads a submission is treated as automated. Raise it for a long form; set it to 0 to accept any speed. Only applies with the browser check on.', 'localform' ); ?></span>
+					</p>
+				</div>
+			</div>
+
+			<div class="localform-settings-card" id="localform-section-content-filter">
+				<h3><?php esc_html_e( 'Content Filter', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<p class="description">
+						<?php esc_html_e( 'The checks above ask where a submission came from. These ask what is in it - which is what catches spam sent through a real browser.', 'localform' ); ?>
+					</p>
+					<p>
+						<label class="localform-toggle" for="localform_content_filter_enabled">
+							<input type="checkbox" class="localform-switch-input" id="localform_content_filter_enabled" name="localform_settings[content_filter_enabled]" value="1" <?php checked( ! empty( $settings['content_filter_enabled'] ) ); ?>>
+							<?php esc_html_e( 'Check what was submitted', 'localform' ); ?>
+						</label>
+					</p>
+					<p>
+						<label for="localform_max_links"><?php esc_html_e( 'Maximum links', 'localform' ); ?></label>
+						<input type="number" id="localform_max_links" name="localform_settings[max_links]" value="<?php echo esc_attr( (string) (int) ( $settings['max_links'] ?? 5 ) ); ?>" min="0" step="1" class="small-text">
+						<span class="description"><?php esc_html_e( 'Submissions containing more links than this are rejected. 0 switches the link check off and leaves the lists below working.', 'localform' ); ?></span>
+					</p>
+					<p>
+						<label for="localform_blocked_words"><?php esc_html_e( 'Blocked words', 'localform' ); ?></label>
+						<textarea id="localform_blocked_words" name="localform_settings[blocked_words]" rows="4" class="widefat" placeholder="<?php esc_attr_e( 'One word or phrase per line', 'localform' ); ?>"><?php echo esc_textarea( (string) ( $settings['blocked_words'] ?? '' ) ); ?></textarea>
+						<span class="description"><?php esc_html_e( 'One per line. A single word is matched whole, so blocking "cash" does not also block "cashier"; anything with a space or punctuation in it is matched as written.', 'localform' ); ?></span>
+					</p>
+					<p>
+						<label for="localform_blocked_email_domains"><?php esc_html_e( 'Blocked email domains', 'localform' ); ?></label>
+						<textarea id="localform_blocked_email_domains" name="localform_settings[blocked_email_domains]" rows="3" class="widefat" placeholder="example.com"><?php echo esc_textarea( (string) ( $settings['blocked_email_domains'] ?? '' ) ); ?></textarea>
+						<span class="description"><?php esc_html_e( 'One per line. Subdomains are covered too, so example.com also blocks mail.example.com. Use it for the throwaway-address providers your spam arrives from.', 'localform' ); ?></span>
+					</p>
+					<p>
+						<label for="localform_blocked_ips"><?php esc_html_e( 'Blocked IP addresses', 'localform' ); ?></label>
+						<textarea id="localform_blocked_ips" name="localform_settings[blocked_ips]" rows="3" class="widefat" placeholder="203.0.113.4&#10;203.0.113.*"><?php echo esc_textarea( (string) ( $settings['blocked_ips'] ?? '' ) ); ?></textarea>
+						<span class="description"><?php esc_html_e( 'One per line. A trailing * blocks a range. Applies to every form on the site, whatever its own settings say.', 'localform' ); ?></span>
+					</p>
+				</div>
+			</div>
+
+			<div class="localform-settings-card" id="localform-section-captcha">
+				<h3><?php esc_html_e( 'Challenge', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<p class="description">
+						<?php esc_html_e( 'A last resort for a site under sustained attack. Nothing is loaded from the provider, and nobody is challenged, until you enter keys and choose when to ask.', 'localform' ); ?>
+					</p>
+					<p>
+						<label for="localform_captcha_provider"><?php esc_html_e( 'Provider', 'localform' ); ?></label>
+						<select id="localform_captcha_provider" name="localform_settings[captcha_provider]">
+							<option value=""><?php esc_html_e( 'None', 'localform' ); ?></option>
+							<?php foreach ( $providers as $slug => $provider ) : ?>
+								<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $settings['captcha_provider'] ?? '', $slug ); ?>><?php echo esc_html( $provider['label'] ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<span class="description"><?php esc_html_e( 'Both are third-party services. Choosing one and entering its keys means submissions are checked with that provider - see the plugin readme for what is sent.', 'localform' ); ?></span>
+					</p>
+					<p>
+						<label for="localform_captcha_site_key"><?php esc_html_e( 'Site key', 'localform' ); ?></label>
+						<input type="text" id="localform_captcha_site_key" name="localform_settings[captcha_site_key]" value="<?php echo esc_attr( (string) ( $settings['captcha_site_key'] ?? '' ) ); ?>" class="widefat" autocomplete="off">
+					</p>
+					<p>
+						<label for="localform_captcha_secret_key"><?php esc_html_e( 'Secret key', 'localform' ); ?></label>
+						<input type="password" id="localform_captcha_secret_key" name="localform_settings[captcha_secret_key]" value="<?php echo esc_attr( (string) ( $settings['captcha_secret_key'] ?? '' ) ); ?>" class="widefat" autocomplete="new-password">
+					</p>
+					<p>
+						<label for="localform_captcha_mode"><?php esc_html_e( 'Ask a visitor to solve a challenge', 'localform' ); ?></label>
+						<select id="localform_captcha_mode" name="localform_settings[captcha_mode]">
+							<option value="off" <?php selected( $settings['captcha_mode'] ?? 'off', 'off' ); ?>><?php esc_html_e( 'Never', 'localform' ); ?></option>
+							<option value="escalate" <?php selected( $settings['captcha_mode'] ?? 'off', 'escalate' ); ?>><?php esc_html_e( 'Only after repeated spam signals (recommended)', 'localform' ); ?></option>
+							<option value="always" <?php selected( $settings['captcha_mode'] ?? 'off', 'always' ); ?>><?php esc_html_e( 'On every submission', 'localform' ); ?></option>
+						</select>
+						<span class="description"><?php esc_html_e( 'On the recommended setting nobody sees a challenge until their own device has already tripped the automated checks, so an ordinary visitor never meets one.', 'localform' ); ?></span>
+					</p>
+					<p>
+						<label for="localform_captcha_escalate_after"><?php esc_html_e( 'Spam signals before challenging', 'localform' ); ?></label>
+						<input type="number" id="localform_captcha_escalate_after" name="localform_settings[captcha_escalate_after]" value="<?php echo esc_attr( (string) (int) ( $settings['captcha_escalate_after'] ?? 2 ) ); ?>" min="1" step="1" class="small-text">
+					</p>
 				</div>
 			</div>
 
@@ -3010,6 +3500,7 @@ class Admin {
 						<?php esc_html_e( 'per', 'localform' ); ?>
 						<input type="number" id="localform_rate_limit_window" name="localform_settings[rate_limit_window]" value="<?php echo esc_attr( (string) (int) ( $settings['rate_limit_window'] ?? 3600 ) ); ?>" min="60" step="60" class="small-text">
 						<?php esc_html_e( 'seconds', 'localform' ); ?>
+						<span class="description"><?php esc_html_e( 'Counted per address. Everyone in one office shares one address, so a form your colleagues fill in wants its own setting - see Spam protection in the form builder.', 'localform' ); ?></span>
 					</p>
 				</div>
 			</div>
@@ -3031,8 +3522,172 @@ class Admin {
 				</div>
 			</div>
 
+			<div class="localform-settings-card" id="localform-section-spam-log">
+				<h3><?php esc_html_e( 'Blocked Attempts Log', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<p>
+						<label class="localform-toggle" for="localform_spam_log_enabled">
+							<input type="checkbox" class="localform-switch-input" id="localform_spam_log_enabled" name="localform_settings[spam_log_enabled]" value="1" <?php checked( ! empty( $settings['spam_log_enabled'] ) ); ?>>
+							<?php esc_html_e( 'Record submissions that were turned away', 'localform' ); ?>
+						</label>
+						<span class="description"><?php esc_html_e( 'Records the form, the reason and the time. The address is stored as a one-way hash, so repeat attempts group together without keeping anyone\'s IP address.', 'localform' ); ?></span>
+					</p>
+					<p>
+						<label for="localform_spam_log_retention_days"><?php esc_html_e( 'Keep entries for', 'localform' ); ?></label>
+						<input type="number" id="localform_spam_log_retention_days" name="localform_settings[spam_log_retention_days]" value="<?php echo esc_attr( (string) (int) ( $settings['spam_log_retention_days'] ?? 30 ) ); ?>" min="1" step="1" class="small-text">
+						<?php esc_html_e( 'days', 'localform' ); ?>
+					</p>
+				</div>
+			</div>
+
 			<?php submit_button(); ?>
 		</form>
+		<?php
+	}
+
+	/**
+	 * Renders the blocked-attempts log on the Settings page.
+	 *
+	 * The point of the screen is tuning, not forensics: the summary along the
+	 * top is what tells an owner whether the protection is doing anything, and
+	 * whether the reason it is doing it is one a real visitor could trip.
+	 */
+	public static function render_settings_section_spam_log(): void {
+		$base_url = admin_url( 'admin.php?page=localform-settings&section=security&sub=log' );
+		$form_id  = isset( $_GET['form_id'] ) ? (int) $_GET['form_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$reason   = isset( $_GET['reason'] ) ? sanitize_key( wp_unslash( $_GET['reason'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$per_page = 25;
+		$paged    = isset( $_GET['paged'] ) ? max( 1, (int) $_GET['paged'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$args = [
+			'limit'   => $per_page,
+			'offset'  => ( $paged - 1 ) * $per_page,
+			'form_id' => $form_id,
+			'reason'  => $reason,
+		];
+
+		$entries     = Spam_Log::get_entries( $args );
+		$total       = Spam_Log::count_entries( [ 'form_id' => $form_id, 'reason' => $reason ] );
+		$total_pages = (int) ceil( $total / $per_page );
+		$summary     = Spam_Log::summary( 7, $form_id );
+		$labels      = Spam_Log::reason_labels();
+
+		$forms     = Form::all();
+		$forms_map = [];
+		foreach ( $forms as $f ) {
+			$forms_map[ (int) $f->id ] = $f;
+		}
+		?>
+		<div class="localform-settings-card">
+			<?php if ( ! Spam_Log::is_enabled() ) : ?>
+				<p class="description">
+					<?php esc_html_e( 'Logging is switched off, so nothing new is being recorded.', 'localform' ); ?>
+					<a href="<?php echo esc_url( admin_url( 'admin.php?page=localform-settings&section=security' ) ); ?>"><?php esc_html_e( 'Turn it back on under Settings.', 'localform' ); ?></a>
+				</p>
+			<?php endif; ?>
+
+			<p class="localform-spam-summary">
+				<?php if ( $summary ) : ?>
+					<strong>
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %s: number of blocked attempts */
+								_n( '%s attempt blocked in the last 7 days', '%s attempts blocked in the last 7 days', array_sum( $summary ), 'localform' ),
+								number_format_i18n( array_sum( $summary ) )
+							)
+						);
+						?>
+					</strong>
+					<?php foreach ( $summary as $summary_reason => $count ) : ?>
+						<span class="localform-spam-summary-item">
+							<?php echo esc_html( ( $labels[ $summary_reason ] ?? $summary_reason ) . ': ' . number_format_i18n( $count ) ); ?>
+						</span>
+					<?php endforeach; ?>
+				<?php else : ?>
+					<?php esc_html_e( 'Nothing has been blocked in the last 7 days.', 'localform' ); ?>
+				<?php endif; ?>
+			</p>
+
+			<form method="get" class="localform-log-filter">
+				<input type="hidden" name="page" value="localform-settings">
+				<input type="hidden" name="section" value="security">
+				<input type="hidden" name="sub" value="log">
+				<select name="form_id" onchange="this.form.submit()">
+					<option value=""><?php esc_html_e( 'All forms', 'localform' ); ?></option>
+					<?php foreach ( $forms as $f ) : ?>
+						<option value="<?php echo esc_attr( $f->id ); ?>" <?php selected( $form_id, $f->id ); ?>><?php echo esc_html( $f->title ); ?></option>
+					<?php endforeach; ?>
+				</select>
+				<select name="reason" onchange="this.form.submit()">
+					<option value=""><?php esc_html_e( 'All reasons', 'localform' ); ?></option>
+					<?php foreach ( $labels as $slug => $label ) : ?>
+						<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $reason, $slug ); ?>><?php echo esc_html( $label ); ?></option>
+					<?php endforeach; ?>
+				</select>
+			</form>
+
+			<table class="widefat striped">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'When', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Form', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Reason', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Details', 'localform' ); ?></th>
+						<th><?php esc_html_e( 'Client', 'localform' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php if ( ! $entries ) : ?>
+						<tr><td colspan="5"><?php esc_html_e( 'No blocked attempts recorded yet.', 'localform' ); ?></td></tr>
+					<?php endif; ?>
+					<?php foreach ( $entries as $entry ) : ?>
+						<tr>
+							<td><?php echo esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $entry->created_at ) ); ?></td>
+							<td>
+								<?php
+								$entry_form = $forms_map[ (int) $entry->form_id ] ?? null;
+								echo esc_html( $entry_form ? $entry_form->title : __( 'Unknown form', 'localform' ) );
+								?>
+							</td>
+							<td><?php echo esc_html( Spam_Log::reason_label( (string) $entry->reason ) ); ?></td>
+							<td><?php echo esc_html( (string) $entry->detail ); ?></td>
+							<td>
+								<?php // Enough of the hash to spot the same client twice, and far too little to reverse. ?>
+								<code><?php echo esc_html( substr( (string) $entry->ip_hash, 0, 8 ) ?: '-' ); ?></code>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+
+			<?php if ( $total_pages > 1 ) : ?>
+				<div class="tablenav"><div class="tablenav-pages">
+					<?php
+					echo wp_kses_post(
+						paginate_links(
+							[
+								'base'      => add_query_arg( 'paged', '%#%', $base_url . ( $form_id ? '&form_id=' . $form_id : '' ) . ( $reason ? '&reason=' . rawurlencode( $reason ) : '' ) ),
+								'format'    => '',
+								'current'   => $paged,
+								'total'     => $total_pages,
+								'prev_text' => '&laquo;',
+								'next_text' => '&raquo;',
+							]
+						)
+					);
+					?>
+				</div></div>
+			<?php endif; ?>
+
+			<?php if ( $total > 0 ) : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="localform-spam-log-clear">
+					<?php wp_nonce_field( 'localform_clear_spam_log' ); ?>
+					<input type="hidden" name="action" value="localform_clear_spam_log">
+					<?php submit_button( __( 'Clear the log', 'localform' ), 'secondary', 'submit', false ); ?>
+				</form>
+			<?php endif; ?>
+		</div>
 		<?php
 	}
 
@@ -3174,6 +3829,72 @@ class Admin {
 
 		$form_id = isset( $post['form_id'] ) ? (int) $post['form_id'] : 0;
 
+		/**
+		 * Filters the form data assembled from the builder request, before it
+		 * is handed to Form::save().
+		 *
+		 * Lets an add-on add, change or remove entries in `$data['fields']`
+		 * (e.g. a question whose options it keeps in sync with its own
+		 * settings). Form::sanitize_fields() still applies the per-type rules
+		 * afterwards, so anything returned here is sanitized before storage.
+		 *
+		 * This runs on a save and only on a save, so a callback may refuse one
+		 * outright. A callback that instead *shapes* the form should answer
+		 * `localform_preview_form_data` with the same changes, or the builder's
+		 * preview will show a form without them.
+		 *
+		 * @since 1.5.0
+		 *
+		 * @param array $data    Form data destined for Form::save().
+		 * @param array $post    Sanitized POST payload of the builder request.
+		 * @param int   $form_id Form being saved, or 0 when creating a new one.
+		 */
+		$data = (array) apply_filters( 'localform_form_data', self::form_data_from_request( $post, $form_id ), $post, $form_id );
+
+		try {
+			$form_id    = Form::save( $data, $form_id ?: null );
+			$saved_form = Form::get( $form_id );
+			// Use the persisted (and possibly de-duplicated) slug rather than the
+			// raw POST value, since Form::save() may have altered it for uniqueness.
+			$saved_slug = $saved_form ? $saved_form->slug : sanitize_title( $data['slug'] );
+			Page::create_or_update( $form_id, $saved_slug );
+
+			/**
+			 * Fires after a form was saved from the builder.
+			 *
+			 * The place for an add-on to persist its own per-form settings from
+			 * the same request - `$form_id` is the real ID, also for a form that
+			 * was just created.
+			 *
+			 * @since 1.5.0
+			 *
+			 * @param int   $form_id Saved form ID.
+			 * @param array $post    Sanitized POST payload of the builder request.
+			 */
+			do_action( 'localform_form_saved', $form_id, $post );
+		} catch ( \Exception $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+
+		wp_safe_redirect( admin_url( 'admin.php?page=localform-edit&form_id=' . $form_id . '&saved=1' ) );
+		exit;
+	}
+
+	/**
+	 * Shape one builder request into the form data Form::save() takes.
+	 *
+	 * The builder posts a screen, not a form record: parallel arrays for the
+	 * custom fields, checkboxes that say nothing when they are off, per-field
+	 * arrays keyed by the card's id. Turning that into form data is the same
+	 * job whether the request is going to be saved or only previewed, so both
+	 * ends call this and the preview cannot end up shaping the payload
+	 * differently from the save it is standing in for.
+	 *
+	 * @param array $post    Already-sanitized POST payload of a builder request.
+	 * @param int   $form_id Form being edited, 0 when creating.
+	 * @return array Form data, filtered through `localform_form_data`.
+	 */
+	private static function form_data_from_request( array $post, int $form_id ): array {
 		// Shape the sanitized POST arrays into the fields array Form::save()
 		// expects. Form::sanitize_fields() still applies the per-type rules.
 		$fields = [];
@@ -3244,6 +3965,7 @@ class Admin {
 			'tags'              => isset( $post['tags'] ) ? (array) $post['tags'] : [],
 			'show_event_card'   => ! empty( $post['show_event_card'] ),
 			'max_submissions'   => $post['max_submissions'] ?? '',
+			'show_places_left'  => $post['show_places_left'] ?? '',
 			'registration_opens'  => $post['registration_opens'] ?? '',
 			'registration_closes' => $post['registration_closes'] ?? '',
 			// The builder always posts this, paired with a hidden "0". A request
@@ -3255,59 +3977,211 @@ class Admin {
 			'closed_message'    => $post['closed_message'] ?? '',
 			'notifications'     => $notifications,
 			'quiz'              => isset( $post['quiz'] ) ? (array) $post['quiz'] : [],
+			// Absent means "follow the site", which is what a request from
+			// anywhere but this builder screen is asking for.
+			'security'          => isset( $post['security'] ) ? (array) $post['security'] : [],
 			'light_mode'        => ! empty( $post['light_mode'] ) ? 1 : 0,
 			'status'            => $post['status'] ?? 'publish',
 			'event_date'        => $post['event_date'] ?? '',
 			'event_time'        => $post['event_time'] ?? '',
 			'event_location'    => $post['event_location'] ?? '',
+			'event_end_date'    => $post['event_end_date'] ?? '',
+			'event_end_time'    => $post['event_end_time'] ?? '',
+			'event_url'         => $post['event_url'] ?? '',
 			'event_organizer'   => $post['event_organizer'] ?? '',
 			'payment_price'     => $post['payment_price'] ?? '',
 		];
 
-		/**
-		 * Filters the form data assembled from the builder request, before it
-		 * is handed to Form::save().
-		 *
-		 * Lets an add-on add, change or remove entries in `$data['fields']`
-		 * (e.g. a question whose options it keeps in sync with its own
-		 * settings). Form::sanitize_fields() still applies the per-type rules
-		 * afterwards, so anything returned here is sanitized before storage.
-		 *
-		 * @since 1.5.0
-		 *
-		 * @param array $data    Form data destined for Form::save().
-		 * @param array $post    Sanitized POST payload of the builder request.
-		 * @param int   $form_id Form being saved, or 0 when creating a new one.
-		 */
-		$data = (array) apply_filters( 'localform_form_data', $data, $post, $form_id );
+		return $data;
+	}
 
-		try {
-			$form_id    = Form::save( $data, $form_id ?: null );
-			$saved_form = Form::get( $form_id );
-			// Use the persisted (and possibly de-duplicated) slug rather than the
-			// raw POST value, since Form::save() may have altered it for uniqueness.
-			$saved_slug = $saved_form ? $saved_form->slug : sanitize_title( $data['slug'] );
-			Page::create_or_update( $form_id, $saved_slug );
-
-			/**
-			 * Fires after a form was saved from the builder.
-			 *
-			 * The place for an add-on to persist its own per-form settings from
-			 * the same request - `$form_id` is the real ID, also for a form that
-			 * was just created.
-			 *
-			 * @since 1.5.0
-			 *
-			 * @param int   $form_id Saved form ID.
-			 * @param array $post    Sanitized POST payload of the builder request.
-			 */
-			do_action( 'localform_form_saved', $form_id, $post );
-		} catch ( \Exception $e ) {
-			wp_die( esc_html( $e->getMessage() ) );
+	/**
+	 * Render the form the builder currently holds, exactly as a visitor gets it.
+	 *
+	 * The builder posts its whole state here and gets back a standalone HTML
+	 * document for the preview iframe. Unsaved: nothing is written, and a form
+	 * that has never been saved previews as happily as one that has.
+	 *
+	 * Rendering goes through Frontend::render_form(), the same call every real
+	 * render makes, so the preview inherits every field type, every add-on's
+	 * `localform_form_html` filter and every future change to the renderer
+	 * without this screen learning anything about them. The iframe is what
+	 * makes that possible: wp-admin's own form styling would repaint the
+	 * inputs, and the preview's inputs would otherwise be posted along with the
+	 * builder's on the next save.
+	 */
+	public static function preview_form(): void {
+		if ( ! Capabilities::can_manage() ) {
+			wp_send_json_error( [ 'message' => __( 'Unauthorized.', 'localform' ) ], 403 );
 		}
 
-		wp_safe_redirect( admin_url( 'admin.php?page=localform-edit&form_id=' . $form_id . '&saved=1' ) );
-		exit;
+		check_ajax_referer( 'localform_preview_form', 'nonce' );
+
+		$post = Security::sanitize_request( wp_unslash( $_POST ), '', Form::RICH_TEXT_KEYS ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_ajax_referer() above.
+
+		$form_id = isset( $post['form_id'] ) ? (int) $post['form_id'] : 0;
+
+		/**
+		 * Filters the form data the builder's preview is about to render.
+		 *
+		 * The preview's counterpart to `localform_form_data`, and deliberately
+		 * not that filter: this form is not being saved, so a callback that
+		 * refuses a save - a naming rule, a required question - would be
+		 * refusing to *show* somebody the form they are still building. An
+		 * add-on that shapes the form rather than policing the save should hook
+		 * both, so the preview shows what a save would have produced.
+		 *
+		 * @since 2.7.0
+		 *
+		 * @param array $data    Form data about to be rendered, never stored.
+		 * @param array $post    Sanitized POST payload of the builder request.
+		 * @param int   $form_id Form being edited, or 0 when creating a new one.
+		 */
+		$data = (array) apply_filters( 'localform_preview_form_data', self::form_data_from_request( $post, $form_id ), $post, $form_id );
+
+		$form = Form::from_data( $data, $form_id );
+
+		wp_send_json_success(
+			[
+				'html'    => self::preview_document( $form ),
+				'notices' => self::preview_notices( $form ),
+			]
+		);
+	}
+
+	/**
+	 * What the preview cannot show, said in the admin's own chrome rather than
+	 * faked inside the frame.
+	 *
+	 * Three things the frame is honestly wrong about, and each is a question
+	 * somebody opens the preview to answer. A closed form renders its closed
+	 * message to a visitor and its questions here - so the message it is
+	 * hiding behind is worth quoting. A draft has no published page at all. And
+	 * a form set to follow the theme is drawn here without the theme, because
+	 * the theme is not loaded in wp-admin.
+	 *
+	 * @return string[] Lines to show above the frame, in the order they matter.
+	 */
+	private static function preview_notices( object $form ): array {
+		$notices = [];
+
+		$accepting = Form::is_accepting( $form );
+		if ( empty( $accepting['open'] ) ) {
+			$notices[] = sprintf(
+				/* translators: %s: the message visitors see instead of the form. */
+				__( 'This form is not taking answers right now. Visitors see "%s" instead of the questions below.', 'localform' ),
+				wp_strip_all_tags( Form::closed_message( $form, $accepting['reason'] ?? null ) )
+			);
+		}
+
+		if ( 'draft' === ( $form->status ?? 'publish' ) ) {
+			$notices[] = __( 'This form is a draft, so its page is not published yet.', 'localform' );
+		}
+
+		if ( ! empty( $form->use_theme_style ) ) {
+			$notices[] = __( 'This form uses your theme\'s styling. The preview cannot load your theme, so the real page will not look exactly like this.', 'localform' );
+		}
+
+		return $notices;
+	}
+
+	/**
+	 * The standalone document the preview iframe is handed.
+	 *
+	 * Built the way the fullscreen page template builds the real one - same
+	 * body classes, same enqueued styles and scripts - so multi-step
+	 * navigation, conditional questions and every other behaviour the public
+	 * script provides work in the preview too. Only submitting is taken away,
+	 * by the guard below.
+	 *
+	 * The accepting-responses checks are lifted for the render: a preview that
+	 * showed the closed message instead of the questions would be useless
+	 * precisely when someone is building a form ahead of its opening date.
+	 * preview_notices() says so in the admin's chrome instead.
+	 */
+	private static function preview_document( object $form ): string {
+		$force_open = static function () {
+			return [ 'open' => true, 'reason' => null ];
+		};
+
+		add_filter( 'localform_is_accepting', $force_open, PHP_INT_MAX );
+		$body = Frontend::render_form( $form );
+		remove_filter( 'localform_is_accepting', $force_open, PHP_INT_MAX );
+
+		$body_class = 'localform-page localform-preview-page';
+		if ( empty( $form->use_theme_style ) ) {
+			$body_class .= ' localform-fullscreen';
+		}
+
+		ob_start();
+		?>
+<!DOCTYPE html>
+<html <?php language_attributes(); ?>>
+<head>
+<meta charset="<?php bloginfo( 'charset' ); ?>">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+		<?php
+		// Whatever render_form() enqueued on its way through - the public
+		// stylesheet, the form's own colour variables, its webfont - and only
+		// that. Naming the handles is what keeps the `wp_print_styles` action
+		// from firing: this frame wants the form's assets, not everything core
+		// and every other plugin would put in a page's head.
+		wp_print_styles( wp_styles()->queue );
+		?>
+<style>
+html, body { margin: 0; padding: 0; }
+/*
+ * Something for the form's font to inherit from.
+ *
+ * "System default" is not a webfont: it resolves to `inherit`, and on a real
+ * page that lands on the body font the theme sets. No theme is loaded in
+ * wp-admin, so without a stack here the frame inherits nothing and the browser
+ * falls back to its default serif - every form that has not picked a font
+ * previewing in Times. A form that did pick one is unaffected: the wrapper's
+ * own class selector outranks this.
+ */
+body {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+</style>
+<script>
+/*
+ * Nothing leaves the preview. The listener is on the document in the capture
+ * phase, so it runs before the public script's own submit handler on the form
+ * and stops it with stopImmediatePropagation() - the alternative, leaving the
+ * script out, would have cost the preview its step navigation as well.
+ */
+(function () {
+	document.addEventListener('submit', function (event) {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+
+		var form = event.target.closest && event.target.closest('.localform-form');
+		var messages = form && form.querySelector('.localform-messages');
+		if (!messages) {
+			return;
+		}
+
+		messages.className = 'localform-messages localform-error';
+		messages.textContent = <?php echo wp_json_encode( __( 'This is a preview - nothing is sent and nothing is saved.', 'localform' ) ); ?>;
+		messages.focus();
+	}, true);
+}());
+</script>
+</head>
+<body class="<?php echo esc_attr( $body_class ); ?>">
+<main class="localform-main">
+		<?php echo $body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render_form() escapes each piece of its own output. ?>
+</main>
+		<?php
+		// The public script and its localized data, by handle for the same
+		// reason as the styles above.
+		wp_print_scripts( wp_scripts()->queue );
+		?>
+</body>
+</html>
+		<?php
+		return (string) ob_get_clean();
 	}
 
 	private static function sanitize_style_settings( array $settings ): array {
@@ -3387,6 +4261,22 @@ class Admin {
 		$referer = wp_get_referer();
 
 		wp_safe_redirect( $referer ?: admin_url( 'admin.php?page=localform' ) );
+		exit;
+	}
+
+	/**
+	 * Empty the blocked-attempts log.
+	 */
+	public static function clear_spam_log(): void {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
+		}
+
+		check_admin_referer( 'localform_clear_spam_log' );
+
+		Spam_Log::clear();
+
+		wp_safe_redirect( wp_get_referer() ?: admin_url( 'admin.php?page=localform-settings&section=security&sub=log' ) );
 		exit;
 	}
 
@@ -3513,10 +4403,16 @@ class Admin {
 			$format = 'xlsx';
 		}
 
+		// Noted here rather than in `Export::download()`, which also runs for
+		// the scheduled exports Pro sends: those are the job being done for
+		// you, and counting them would have the notice offering somebody
+		// something they already bought.
+		Promotion::record_export();
+
 		// An export can outlast the default limits on a form with a long
 		// history; nothing below this point produces further output.
 		if ( function_exists( 'set_time_limit' ) ) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.system_calls_set_time_limit, PluginCheck.CodeAnalysis.DiscouragedFunctions.set_time_limit -- disabled on some hosts, hence the @, and a slow export is better than one that dies half-written.
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions.system_calls_set_time_limit, PluginCheck.CodeAnalysis.DiscouragedFunctions.set_time_limit, Squiz.PHP.DiscouragedFunctions.Discouraged -- disabled on some hosts, hence the @, and a slow export is better than one that dies half-written.
 			@set_time_limit( 0 );
 		}
 
