@@ -278,6 +278,40 @@ class Admin {
 					'settings_group_event'    => __( 'Event & booking', 'localform' ),
 					'settings_group_responses' => __( 'Responses', 'localform' ),
 					'settings_group_more'     => __( 'More', 'localform' ),
+					// The filter box over that menu, and the line it shows when
+					// nothing on the tab matches what was typed.
+					'settings_filter'         => __( 'Filter settings', 'localform' ),
+					'settings_filter_none'    => __( 'Nothing on this tab matches that.', 'localform' ),
+					// The summary beside each card's heading: what that card is
+					// currently set to, so the state of a form can be read down
+					// the page instead of opened card by card. Kept short - it
+					// shares a line with the heading and is clipped, not wrapped.
+					'summary_on'              => __( 'On', 'localform' ),
+					'summary_off'             => __( 'Off', 'localform' ),
+					'summary_theme_style'     => __( 'Site theme', 'localform' ),
+					'summary_fullscreen'      => __( 'Fullscreen', 'localform' ),
+					'summary_event_card_on'   => __( 'event card shown', 'localform' ),
+					'summary_event_card_off'  => __( 'event card hidden', 'localform' ),
+					'summary_light_mode'      => __( 'light mode', 'localform' ),
+					'summary_no_date'         => __( 'No date set', 'localform' ),
+					'summary_closed'          => __( 'Closed to responses', 'localform' ),
+					'summary_open'            => __( 'Open, no limit', 'localform' ),
+					/* translators: %s: the maximum number of registrations. */
+					'summary_max'             => __( 'Max %s', 'localform' ),
+					/* translators: %s: the date registration closes, e.g. "12 Mar". */
+					'summary_closes'          => __( 'closes %s', 'localform' ),
+					'summary_no_emails'       => __( 'No emails sent', 'localform' ),
+					'summary_confirmation_on' => __( 'Confirmation on', 'localform' ),
+					'summary_admin_on'        => __( 'admin notified', 'localform' ),
+					'summary_own_spam'        => __( 'Own settings', 'localform' ),
+					'summary_site_spam'       => __( 'Following the site settings', 'localform' ),
+					/* translators: %s: the pass mark as a percentage, e.g. "60". */
+					'summary_pass_mark'       => __( 'Pass mark %s%%', 'localform' ),
+					'summary_graded'          => __( 'Graded, no pass mark', 'localform' ),
+					'summary_none'            => __( 'None', 'localform' ),
+					'summary_one_pair'        => __( '1 pair', 'localform' ),
+					/* translators: %d: the number of custom field key-value pairs, always two or more. */
+					'summary_n_pairs'         => __( '%d pairs', 'localform' ),
 					'max_length'          => __( 'Maximum length', 'localform' ),
 					'max_length_default'  => __( 'Default', 'localform' ),
 					'max_length_help'     => __( 'Characters. Leave empty for the default for this field type.', 'localform' ),
@@ -1099,28 +1133,38 @@ class Admin {
 								<span class="description"><?php esc_html_e( 'Uncheck to send only to webhook.', 'localform' ); ?></span>
 							</p>
 							<p>
+						</div>
+						</div>
+
+						<?php // Appearance is a separate card rather than the tail of General: how a form
+						// looks is not the same question as where it lives and where its answers go, and
+						// three rendering switches under a page slug read as leftovers. ?>
+						<div class="localform-settings-card" id="localform-section-appearance">
+						<h3><?php esc_html_e( 'Appearance', 'localform' ); ?></h3>
+						<div class="localform-form-settings">
+							<p>
 								<label class="localform-toggle" for="localform_use_theme_style">
 									<input type="checkbox" class="localform-switch-input" id="localform_use_theme_style" name="use_theme_style" value="1" <?php checked( $use_theme_style ); ?>>
 									<?php esc_html_e( 'Use site theme styling', 'localform' ); ?>
 								</label>
 								<span class="description"><?php esc_html_e( 'Use the active theme page template instead of the fullscreen template.', 'localform' ); ?></span>
 							</p>
-						<p>
-							<label class="localform-toggle" for="localform_show_event_card">
-								<input type="checkbox" class="localform-switch-input" id="localform_show_event_card" name="show_event_card" value="1" <?php checked( $show_event_card ); ?>>
-								<?php esc_html_e( 'Show event card on form page', 'localform' ); ?>
-							</label>
-							<span class="description"><?php esc_html_e( 'Display the event details card above the form. Uncheck to hide it.', 'localform' ); ?></span>
-						</p>
-						<p>
-							<?php // Always posted, so a saved form keeps its own choice instead of falling back to the global default. ?>
-							<input type="hidden" name="light_mode" value="0">
-							<label class="localform-toggle" for="localform_light_mode">
-								<input type="checkbox" class="localform-switch-input" id="localform_light_mode" name="light_mode" value="1" <?php checked( $light_mode ); ?>>
-								<?php esc_html_e( 'Light mode', 'localform' ); ?>
-							</label>
-							<span class="description"><?php esc_html_e( 'Hides the webhook URL, the redirect URL and the custom fields for this form. Nothing is cleared - hidden settings keep working. The default for new forms is set under LocalForm → Settings → General.', 'localform' ); ?></span>
-						</p>
+							<p>
+								<label class="localform-toggle" for="localform_show_event_card">
+									<input type="checkbox" class="localform-switch-input" id="localform_show_event_card" name="show_event_card" value="1" <?php checked( $show_event_card ); ?>>
+									<?php esc_html_e( 'Show event card on form page', 'localform' ); ?>
+								</label>
+								<span class="description"><?php esc_html_e( 'Display the event details card above the form. Uncheck to hide it.', 'localform' ); ?></span>
+							</p>
+							<p>
+								<?php // Always posted, so a saved form keeps its own choice instead of falling back to the global default. ?>
+								<input type="hidden" name="light_mode" value="0">
+								<label class="localform-toggle" for="localform_light_mode">
+									<input type="checkbox" class="localform-switch-input" id="localform_light_mode" name="light_mode" value="1" <?php checked( $light_mode ); ?>>
+									<?php esc_html_e( 'Light mode', 'localform' ); ?>
+								</label>
+								<span class="description"><?php esc_html_e( 'Hides the webhook URL, the redirect URL and the custom fields for this form. Nothing is cleared - hidden settings keep working. The default for new forms is set under LocalForm → Settings → General.', 'localform' ); ?></span>
+							</p>
 						</div>
 						</div>
 
@@ -1192,6 +1236,11 @@ class Admin {
 								</label>
 								<span class="description"><?php esc_html_e( 'Off shows the closed message instead of the form, whatever the dates below say. Responses already collected are untouched.', 'localform' ); ?></span>
 							</p>
+							<?php // A cap, a countdown and an opening date all describe a form that is
+							// taking answers. With "Accepting responses" off none of them is doing
+							// anything, so they step aside - the closed message below does not, since
+							// that is the one thing a closed form still shows. ?>
+							<div data-localform-shown-when="localform_accepting_responses">
 							<p>
 								<label for="localform_max_submissions"><?php esc_html_e( 'Maximum registrations', 'localform' ); ?></label>
 								<input type="number" name="max_submissions" id="localform_max_submissions" value="<?php echo esc_attr( $max_submissions ); ?>" min="1" step="1">
@@ -1215,6 +1264,7 @@ class Admin {
 								<input type="datetime-local" name="registration_closes" id="localform_registration_closes" value="<?php echo esc_attr( $registration_closes ); ?>">
 									<span class="description"><?php esc_html_e( 'Shown in your browser\'s date format, interpreted in the site timezone.', 'localform' ); ?></span>
 							</p>
+							</div>
 							<p>
 								<label for="localform_closed_message"><?php esc_html_e( 'Closed message', 'localform' ); ?></label>
 								<textarea name="closed_message" id="localform_closed_message" data-richtext="1" rows="2" placeholder="<?php esc_attr_e( 'Shown instead of the form when registration is closed or full.', 'localform' ); ?>"><?php echo esc_textarea( $closed_message ); ?></textarea>
@@ -1223,7 +1273,7 @@ class Admin {
 						</div>
 						</div>
 
-						<div <?php Builder_Features::print_card_attributes( 'spam' ); ?> id="localform-section-spam">
+						<div <?php Builder_Features::print_card_attributes( 'spam', '', 'localform_security_override' ); ?> id="localform-section-spam">
 						<h3><?php esc_html_e( 'Spam Protection', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<p>
@@ -1306,7 +1356,7 @@ class Admin {
 						</div>
 						</div>
 
-						<div <?php Builder_Features::print_card_attributes( 'quiz' ); ?> id="localform-section-quiz">
+						<div <?php Builder_Features::print_card_attributes( 'quiz', '', 'localform_quiz_enabled' ); ?> id="localform-section-quiz">
 						<h3><?php esc_html_e( 'Quiz', 'localform' ); ?></h3>
 						<div class="localform-form-settings">
 							<?php // Always posted, so unticking every switch below is stored as the choice it is rather than read as "never configured". ?>
@@ -1371,10 +1421,18 @@ class Admin {
 									<?php esc_html_e( 'Email the admin on each registration', 'localform' ); ?>
 								</label>
 							</p>
-							<p>
+							<p data-localform-shown-when="localform_notify_admin">
 								<label for="localform_notify_admin_email"><?php esc_html_e( 'Admin notification email', 'localform' ); ?></label>
-								<input type="email" name="notifications[admin_email]" id="localform_notify_admin_email" value="<?php echo esc_attr( $notifications['admin_email'] ?? '' ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>">
-								<span class="description"><?php esc_html_e( 'Leave empty to use the site admin email.', 'localform' ); ?></span>
+								<input type="email" multiple name="notifications[admin_email]" id="localform_notify_admin_email" value="<?php echo esc_attr( $notifications['admin_email'] ?? '' ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>">
+								<span class="description">
+									<?php
+									printf(
+										/* translators: %d: maximum number of admin notification recipients. */
+										esc_html__( 'Separate several addresses with commas, up to %d. Leave empty to use the site admin email.', 'localform' ),
+										(int) Form::MAX_NOTIFICATION_RECIPIENTS
+									);
+									?>
+								</span>
 							</p>
 							<p>
 								<label class="localform-toggle" for="localform_confirmation_enabled">
@@ -1383,6 +1441,10 @@ class Admin {
 								</label>
 								<span class="description"><?php esc_html_e( 'Sent to the first email field, or the field named below.', 'localform' ); ?></span>
 							</p>
+							<?php // Subject, message and the calendar file are all parts of one email.
+							// They have nothing to say until it is being sent, and they kept saying it
+							// anyway: five controls under a switch that was off. ?>
+							<div data-localform-shown-when="localform_confirmation_enabled">
 							<p>
 								<label for="localform_confirmation_field"><?php esc_html_e( 'Registrant email field name', 'localform' ); ?></label>
 								<input type="text" name="notifications[confirmation_field]" id="localform_confirmation_field" value="<?php echo esc_attr( $notifications['confirmation_field'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'e.g. email', 'localform' ); ?>">
@@ -1403,6 +1465,7 @@ class Admin {
 								</label>
 								<span class="description"><?php esc_html_e( 'Lets the registrant add the event to their own calendar from the confirmation email. Only attached when the form has an event date; an event without a time is added as an all-day event.', 'localform' ); ?></span>
 							</p>
+							</div>
 						</div>
 						</div>
 						<?php endif; ?>
@@ -2402,8 +2465,11 @@ class Admin {
 				</p>
 				<p>
 					<label for="localform_event_end_date"><?php esc_html_e( 'Ends', 'localform' ); ?></label>
-					<input type="date" name="event_end_date" id="localform_event_end_date" value="<?php echo esc_attr( $event_end_date ); ?>">
-					<input type="time" name="event_end_time" id="localform_event_end_time" value="<?php echo esc_attr( $event_end_time ); ?>">
+					<?php // One setting, so one line - and the time box is the only control in this card without a visible label of its own. ?>
+					<span class="localform-field-inline">
+						<input type="date" name="event_end_date" id="localform_event_end_date" value="<?php echo esc_attr( $event_end_date ); ?>">
+						<input type="time" name="event_end_time" id="localform_event_end_time" value="<?php echo esc_attr( $event_end_time ); ?>" aria-label="<?php esc_attr_e( 'End time', 'localform' ); ?>">
+					</span>
 					<span class="description"><?php esc_html_e( 'Optional. Leave the date empty for an event that ends on the day it starts; an end time alone gives it a finishing time. This is what the calendar file people get with their confirmation runs until.', 'localform' ); ?></span>
 				</p>
 				<p>
@@ -2422,8 +2488,10 @@ class Admin {
 				</p>
 				<p>
 					<label for="localform_payment_price"><?php esc_html_e( 'Payment Price', 'localform' ); ?></label>
-					<span class="localform-price-currency"><?php echo esc_html( Settings::get_currency() ); ?></span>
-					<input type="number" name="payment_price" id="localform_payment_price" value="<?php echo esc_attr( $payment_price ); ?>" step="0.01" min="0">
+					<span class="localform-field-inline">
+						<span class="localform-price-currency"><?php echo esc_html( Settings::get_currency() ); ?></span>
+						<input type="number" name="payment_price" id="localform_payment_price" value="<?php echo esc_attr( $payment_price ); ?>" step="0.01" min="0">
+					</span>
 				</p>
 				<?php
 				/**
@@ -3055,6 +3123,47 @@ class Admin {
 				</div>
 			</div>
 
+			<div class="localform-settings-card" id="localform-section-encryption">
+				<h3><?php esc_html_e( 'Encryption at Rest', 'localform' ); ?></h3>
+				<div class="localform-form-settings">
+					<?php if ( Encryption::is_available() ) : ?>
+						<p>
+							<label class="localform-toggle" for="localform_encrypt_submissions">
+								<input type="checkbox" class="localform-switch-input" id="localform_encrypt_submissions" name="localform_settings[encrypt_submissions]" value="1" <?php checked( ! empty( $settings['encrypt_submissions'] ) ); ?>>
+								<?php esc_html_e( 'Encrypt stored responses', 'localform' ); ?>
+							</label>
+							<span class="description">
+								<?php esc_html_e( 'Answers are encrypted before they are written to the database, so a copy of the database is not a copy of everyone\'s answers. The key lives in wp-config.php and is never stored in the database.', 'localform' ); ?>
+							</span>
+						</p>
+						<?php if ( ! empty( $settings['encrypt_submissions'] ) ) : ?>
+							<p class="description">
+								<?php esc_html_e( 'New responses are being encrypted. Responses stored before you switched this on are still readable in the database - convert them with:', 'localform' ); ?>
+								<code>wp localform encrypt-submissions</code>
+							</p>
+							<p class="description">
+								<?php esc_html_e( 'Searching responses is slower while encryption is on, because answers have to be decrypted before they can be matched.', 'localform' ); ?>
+							</p>
+						<?php endif; ?>
+					<?php else : ?>
+						<p>
+							<?php if ( Encryption::key_is_too_short() ) : ?>
+								<?php esc_html_e( 'The encryption key in your wp-config.php is too short to use. It needs to be at least 32 characters.', 'localform' ); ?>
+							<?php else : ?>
+								<?php esc_html_e( 'To encrypt stored responses, add a key to your wp-config.php. Generate a long random string, keep a copy somewhere safe, and add:', 'localform' ); ?>
+							<?php endif; ?>
+						</p>
+						<p>
+							<code>define( 'LOCALFORM_ENCRYPTION_KEY', '<?php echo esc_html( wp_generate_password( 64, false ) ); ?>' );</code>
+						</p>
+						<p class="description">
+							<strong><?php esc_html_e( 'Keep this key safe.', 'localform' ); ?></strong>
+							<?php esc_html_e( 'Responses encrypted with it cannot be read without it - losing it means losing them. Do not store it in the same place as your database backups, because keeping the two apart is the entire point.', 'localform' ); ?>
+						</p>
+					<?php endif; ?>
+				</div>
+			</div>
+
 			<div class="localform-settings-card" id="localform-section-uninstall">
 				<h3><?php esc_html_e( 'Plugin Removal', 'localform' ); ?></h3>
 				<div class="localform-form-settings">
@@ -3467,7 +3576,7 @@ class Admin {
 					</p>
 					<p>
 						<label for="localform_captcha_secret_key"><?php esc_html_e( 'Secret key', 'localform' ); ?></label>
-						<input type="password" id="localform_captcha_secret_key" name="localform_settings[captcha_secret_key]" value="<?php echo esc_attr( (string) ( $settings['captcha_secret_key'] ?? '' ) ); ?>" class="widefat" autocomplete="new-password">
+						<input type="password" id="localform_captcha_secret_key" name="localform_settings[captcha_secret_key]" value="<?php echo esc_attr( Security::mask_secret( (string) ( $settings['captcha_secret_key'] ?? '' ) ) ); ?>" class="widefat" autocomplete="new-password">
 					</p>
 					<p>
 						<label for="localform_captcha_mode"><?php esc_html_e( 'Ask a visitor to solve a challenge', 'localform' ); ?></label>

@@ -232,13 +232,85 @@ class Privacy {
 			'<p class="privacy-policy-tutorial">' .
 			esc_html__( 'Suggested text for sites collecting form responses with LocalForm. Edit it to match the forms you actually run.', 'localform' ) .
 			'</p><p>' .
-			esc_html__( 'When you submit a form on this site, the answers you give are stored in this site\'s own database. They are not sent to a third-party form service. Depending on the form, this may include your name, email address, phone number, and anything else the form asks for.', 'localform' ) .
+			esc_html__( 'When you submit a form on this site, the answers you give are stored in this site\'s own database. Depending on the form, this may include your name, email address, phone number, and anything else the form asks for.', 'localform' ) .
 			'</p><p>' .
 			esc_html__( 'If you are signed in to an account on this site when you submit a form, the response also records which account left it, so it can be shown alongside your answers.', 'localform' ) .
 			'</p><p>' .
 			esc_html__( 'Stored responses are visible to site administrators. You can request a copy of the responses linked to your email address, or ask for them to be deleted, using the contact details in this policy.', 'localform' ) .
 			'</p>';
 
+		$content .= self::third_party_disclosures();
+
 		wp_add_privacy_policy_content( 'LocalForm', $content );
+	}
+
+	/**
+	 * The paragraph naming everywhere a response can travel to, built from
+	 * what this site actually has switched on.
+	 *
+	 * This used to be one flat sentence - "they are not sent to a third-party
+	 * form service" - printed on every install regardless. That is true of a
+	 * site running nothing but the free plugin with no webhook, and it is
+	 * plainly false of one delivering every response to Mailchimp and taking
+	 * payment through Stripe. Handing that site's owner a suggested privacy
+	 * policy which under-declares their own processors is worse than handing
+	 * them nothing: it reads like a checked box.
+	 *
+	 * So each disclosure appears only when the thing it describes is on, and
+	 * the reassuring sentence appears only when it is still true.
+	 */
+	private static function third_party_disclosures(): string {
+		$settings = Settings::get_settings();
+		$notes    = [];
+
+		if ( ! empty( $settings['captcha_provider'] ) ) {
+			$providers = Captcha::providers();
+			$label     = (string) ( $providers[ $settings['captcha_provider'] ]['label'] ?? $settings['captcha_provider'] );
+
+			$notes[] = sprintf(
+				/* translators: %s: the name of the spam-challenge provider, e.g. Cloudflare Turnstile. */
+				esc_html__( 'Forms on this site are protected by %s, a spam-prevention service. Your browser contacts that service directly when a form loads, which tells it your IP address and some technical details about your browser.', 'localform' ),
+				esc_html( $label )
+			);
+		}
+
+		if ( ! empty( $settings['default_webhook_url'] ) || self::any_form_has_webhook() ) {
+			$notes[] = esc_html__( 'Responses to some forms are forwarded automatically to another system used by this site. Where that system is run by someone else, your answers are shared with them.', 'localform' );
+		}
+
+		/**
+		 * Filters the third-party disclosures in the suggested privacy policy.
+		 *
+		 * Each entry is one escaped sentence, rendered as its own paragraph.
+		 * The place for an add-on to declare somewhere responses travel that
+		 * the free plugin cannot know about - a mailing list service, a
+		 * payment provider, a file store.
+		 *
+		 * @since 2.8.0
+		 *
+		 * @param string[] $notes Disclosure sentences, already escaped.
+		 */
+		$notes = (array) apply_filters( 'localform_privacy_disclosures', $notes );
+
+		if ( empty( $notes ) ) {
+			return '<p>' . esc_html__( 'Your answers are not sent to a third-party form service.', 'localform' ) . '</p>';
+		}
+
+		return '<p>' . implode( '</p><p>', array_map( 'strval', $notes ) ) . '</p>';
+	}
+
+	/**
+	 * Whether any form delivers its responses to a webhook of its own.
+	 *
+	 * Asked of the forms rather than only of the site-wide setting because a
+	 * single form carrying its own URL is enough to make the disclosure
+	 * necessary. One EXISTS query rather than a walk over Form::all(): this
+	 * runs on admin_init, so it is on the path of every admin page load.
+	 */
+	private static function any_form_has_webhook(): bool {
+		global $wpdb;
+		$table = Form::table();
+
+		return (bool) $wpdb->get_var( "SELECT 1 FROM {$table} WHERE webhook_url IS NOT NULL AND webhook_url != '' LIMIT 1" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- table name only, no user input in the query.
 	}
 }

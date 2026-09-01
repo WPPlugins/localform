@@ -79,6 +79,8 @@ delete_option( 'localform_db_version' );
 delete_option( 'localform_schema_version' );
 delete_option( 'localform_role_version' );
 delete_option( 'localform_export_count' );
+delete_option( 'localform_encryption_failed' );
+delete_option( 'localform_encryption_rows' );
 delete_option( 'flowform_settings' );
 delete_option( 'flowform_db_version' );
 

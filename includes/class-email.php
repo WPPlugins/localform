@@ -36,16 +36,17 @@ class Email {
 	}
 
 	private static function send_admin_notification( ?int $submission_id, object $form, array $data, array $settings ): void {
-		$to = ! empty( $settings['admin_email'] ) && is_email( $settings['admin_email'] )
-			? $settings['admin_email']
-			: get_option( 'admin_email' );
+		$to = self::admin_recipients( $settings );
 
 		/**
 		 * Filters the recipient(s) of the new-submission admin notification.
 		 *
 		 * @since 0.6.0
 		 *
-		 * @param string|string[] $to   Recipient email address(es).
+		 * @param string|string[] $to   Recipient email address(es). A string
+		 *                              when the form notifies one address,
+		 *                              which is still the usual case; an
+		 *                              array once it notifies several.
 		 * @param object          $form The form record.
 		 * @param array           $data Validated submission data.
 		 */
@@ -89,6 +90,34 @@ class Email {
 			isset( $form->id ) ? (int) $form->id : null,
 			$submission_id
 		);
+	}
+
+	/**
+	 * The addresses a form's admin notification goes to.
+	 *
+	 * The setting holds a comma-separated list (see
+	 * `Form::sanitize_email_list()`), but one recipient is handed on as a
+	 * plain string the way it always was, and only a genuine list becomes an
+	 * array. `wp_mail()` takes either, and so does the delivery log - what
+	 * this protects is the `localform_admin_notification_recipients`
+	 * callbacks already written against a single address on the sites where
+	 * nothing has changed.
+	 *
+	 * Falls back to the site admin address when the form names nobody usable,
+	 * which is the behaviour an empty box has always had.
+	 *
+	 * @param array $settings The form's notification settings.
+	 * @return string|string[] One address, or several.
+	 */
+	private static function admin_recipients( array $settings ) {
+		$list = preg_split( '/\s*,\s*/', trim( (string) ( $settings['admin_email'] ?? '' ) ) ) ?: [];
+		$list = array_values( array_filter( $list, 'is_email' ) );
+
+		if ( ! $list ) {
+			return (string) get_option( 'admin_email' );
+		}
+
+		return 1 === count( $list ) ? $list[0] : $list;
 	}
 
 	private static function send_confirmation( object $form, array $data, array $settings ): void {

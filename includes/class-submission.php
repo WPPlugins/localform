@@ -41,6 +41,13 @@ class Submission {
 	 */
 	private const PURGE_BATCH_SIZE = 100;
 
+	/**
+	 * Rows read per batch when a search has to be matched after decryption.
+	 * Larger than the purge batch because nothing here is written back - it is
+	 * a read, a decrypt and a discard.
+	 */
+	private const SCAN_BATCH_SIZE = 200;
+
 	public static function cleanup_old_submissions(): void {
 		$days = Settings::get_submission_retention_days();
 		if ( $days <= 0 ) {
@@ -65,7 +72,7 @@ class Submission {
 			}
 
 			foreach ( $batch as $row ) {
-				$row->data = json_decode( (string) $row->data, true ) ?: [];
+				$row->data = Encryption::decode( $row->data );
 			}
 
 			$ids          = array_map( static fn( $row ) => (int) $row->id, $batch );
@@ -132,7 +139,7 @@ class Submission {
 		$row     = [
 			'form_id' => $form_id,
 			'user_id' => max( 0, $user_id ),
-			'data'    => wp_json_encode( $data ),
+			'data'    => Encryption::encode( $data ),
 		];
 		$formats = [ '%d', '%d', '%s' ];
 
@@ -162,7 +169,7 @@ class Submission {
 		$row   = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ) );
 
 		if ( $row ) {
-			$row->data = json_decode( (string) $row->data, true ) ?: [];
+			$row->data = Encryption::decode( $row->data );
 		}
 
 		return $row ?: null;
@@ -224,12 +231,53 @@ class Submission {
 		}
 
 		$search = trim( (string) $args['search'] );
-		if ( '' !== $search ) {
+		if ( '' !== $search && ! self::search_needs_scan() ) {
 			$sql     .= ' AND data LIKE %s';
 			$params[] = '%' . $wpdb->esc_like( $search ) . '%';
 		}
 
 		return [ $sql, $params ];
+	}
+
+	/**
+	 * Whether a search term has to be matched in PHP rather than by MySQL.
+	 *
+	 * `data LIKE` is how every search here works, and it matches nothing at
+	 * all once the column holds ciphertext - which would quietly report "no
+	 * responses found" for a form full of them. So when the table can contain
+	 * encrypted rows the term is dropped from the query and applied after
+	 * decryption instead: slower, and correct, which is the right way round.
+	 *
+	 * Keyed on whether anything has *actually* been encrypted rather than on
+	 * the setting, so a site that has never switched it on keeps the indexed
+	 * path, and so does one that has since converted everything back.
+	 */
+	private static function search_needs_scan(): bool {
+		return Encryption::table_has_ciphertext();
+	}
+
+	/**
+	 * The search term to apply in PHP, or '' when MySQL already applied it.
+	 *
+	 * @param array $args Any of self::FILTER_DEFAULTS.
+	 */
+	private static function scan_term( array $args ): string {
+		$search = trim( (string) ( $args['search'] ?? '' ) );
+
+		return ( '' !== $search && self::search_needs_scan() ) ? $search : '';
+	}
+
+	/**
+	 * Whether a decoded response matches a search term.
+	 *
+	 * Matched against the same JSON shape `data LIKE` would have seen, so a
+	 * term behaves the same way whether the column was encrypted or not.
+	 *
+	 * @param array  $data Decoded answers.
+	 * @param string $term Search term, already known to be non-empty.
+	 */
+	private static function row_matches( array $data, string $term ): bool {
+		return false !== stripos( (string) wp_json_encode( $data ), $term );
 	}
 
 	/**
@@ -268,6 +316,14 @@ class Submission {
 		$order   = strtoupper( $args['order'] ) === 'ASC' ? 'ASC' : 'DESC';
 		$offset  = max( 0, (int) $args['offset'] );
 
+		// A term MySQL cannot match has to be paged in PHP too: LIMIT/OFFSET
+		// over rows that were never filtered would page through the wrong set.
+		// stream_by_form() walks by id in batches, so this stays bounded by
+		// the page being asked for rather than by the size of the form.
+		if ( '' !== self::scan_term( $args ) ) {
+			return self::scan_page( $form_id, $args, $order, $offset, (int) $args['limit'] );
+		}
+
 		[ $where, $params ] = self::where_clauses( $form_id, $args );
 
 		$limit_sql = '';
@@ -290,7 +346,7 @@ class Submission {
 		);
 
 		foreach ( $results as $row ) {
-			$row->data = json_decode( (string) $row->data, true ) ?: [];
+			$row->data = Encryption::decode( $row->data );
 		}
 
 		return $results ?: [];
@@ -318,6 +374,10 @@ class Submission {
 		$batch = max( 1, $batch );
 
 		[ $base_where, $base_params ] = self::where_clauses( $form_id, $args );
+
+		// Non-empty only when the column can hold ciphertext, in which case
+		// where_clauses() left the term out of the query for us to apply here.
+		$scan = self::scan_term( $args );
 
 		$cursor = null;
 
@@ -347,11 +407,49 @@ class Submission {
 			}
 
 			foreach ( $rows as $row ) {
-				$row->data = json_decode( (string) $row->data, true ) ?: [];
-				$cursor    = (int) $row->id;
+				$row->data = Encryption::decode( $row->data );
+				// Advanced for every row read, matching or not: it is the
+				// paging cursor, not a count of what came back.
+				$cursor = (int) $row->id;
+
+				if ( '' !== $scan && ! self::row_matches( $row->data, $scan ) ) {
+					continue;
+				}
+
 				yield $row;
 			}
 		} while ( count( $rows ) === $batch );
+	}
+
+	/**
+	 * One page of a search MySQL could not run, taken off the streaming walk.
+	 *
+	 * @param int    $form_id Owning form.
+	 * @param array  $args    self::FILTER_DEFAULTS.
+	 * @param string $order   'ASC' or 'DESC'.
+	 * @param int    $offset  Matching rows to skip.
+	 * @param int    $limit   Rows to return, or -1 for all of them.
+	 * @return object[] Submissions, `data` already decoded.
+	 */
+	private static function scan_page( int $form_id, array $args, string $order, int $offset, int $limit ): array {
+		$rows    = [];
+		$skipped = 0;
+		$wanted  = -1 === $limit ? PHP_INT_MAX : max( 1, $limit );
+
+		foreach ( self::stream_by_form( $form_id, $args + [ 'order' => $order ] ) as $row ) {
+			if ( $skipped < $offset ) {
+				++$skipped;
+				continue;
+			}
+
+			$rows[] = $row;
+
+			if ( count( $rows ) >= $wanted ) {
+				break;
+			}
+		}
+
+		return $rows;
 	}
 
 	/**
@@ -361,6 +459,18 @@ class Submission {
 	public static function count_by_form( int $form_id, array $args = [] ): int {
 		global $wpdb;
 		$table = self::table();
+
+		// Same reason as get_by_form(): COUNT(*) over an unfiltered query
+		// would report every response in the form as a match.
+		if ( '' !== self::scan_term( $args ) ) {
+			$count = 0;
+
+			foreach ( self::stream_by_form( $form_id, $args ) as $ignored ) {
+				++$count;
+			}
+
+			return $count;
+		}
 
 		[ $where, $params ] = self::where_clauses( $form_id, $args );
 
@@ -481,6 +591,10 @@ class Submission {
 			return [];
 		}
 
+		if ( self::search_needs_scan() ) {
+			return self::scan_all_forms( $term, $limit, $offset, $user_id );
+		}
+
 		$where  = 'data LIKE %s';
 		$params = [ '%' . $wpdb->esc_like( $term ) . '%' ];
 
@@ -498,10 +612,74 @@ class Submission {
 		);
 
 		foreach ( $results as $row ) {
-			$row->data = json_decode( (string) $row->data, true ) ?: [];
+			$row->data = Encryption::decode( $row->data );
 		}
 
 		return $results ?: [];
+	}
+
+	/**
+	 * search_all_forms() for a table whose answers MySQL cannot read.
+	 *
+	 * Walks every response by id in batches and matches after decryption. It
+	 * is the slow path, and it is the one a subject access request depends on:
+	 * an exporter that quietly returned nothing for an encrypted site would be
+	 * a compliance failure dressed as an empty result.
+	 *
+	 * @param string $term    Substring to match against the decoded answers.
+	 * @param int    $limit   Maximum rows.
+	 * @param int    $offset  Rows to skip.
+	 * @param int    $user_id Also match responses left by this account.
+	 * @return object[] Submissions, `data` already decoded, oldest first.
+	 */
+	private static function scan_all_forms( string $term, int $limit, int $offset, int $user_id ): array {
+		global $wpdb;
+		$table = self::table();
+
+		$rows    = [];
+		$skipped = 0;
+		$wanted  = max( 1, $limit );
+		$offset  = max( 0, $offset );
+		$cursor  = 0;
+
+		do {
+			$batch = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT * FROM {$table} WHERE id > %d ORDER BY id ASC LIMIT %d",
+					$cursor,
+					self::SCAN_BATCH_SIZE
+				)
+			);
+
+			if ( ! $batch ) {
+				break;
+			}
+
+			foreach ( $batch as $row ) {
+				$cursor    = (int) $row->id;
+				$row->data = Encryption::decode( $row->data );
+
+				$matches = ( $user_id > 0 && (int) $row->user_id === $user_id )
+					|| self::row_matches( $row->data, $term );
+
+				if ( ! $matches ) {
+					continue;
+				}
+
+				if ( $skipped < $offset ) {
+					++$skipped;
+					continue;
+				}
+
+				$rows[] = $row;
+
+				if ( count( $rows ) >= $wanted ) {
+					return $rows;
+				}
+			}
+		} while ( count( $batch ) === self::SCAN_BATCH_SIZE );
+
+		return $rows;
 	}
 
 	/**

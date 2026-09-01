@@ -426,7 +426,7 @@ class Frontend {
 									<?php if ( ! $_step_last ) : ?>
 										<button type="button" class="localform-btn-next"><?php esc_html_e( 'Next', 'localform' ); ?></button>
 									<?php else : ?>
-										<button type="submit" class="localform-submit"><?php esc_html_e( 'Register', 'localform' ); ?></button>
+										<button type="submit" class="localform-submit"><?php echo esc_html( Settings::get_submit_label() ); ?></button>
 									<?php endif; ?>
 								</div>
 							</div>
@@ -439,7 +439,7 @@ class Frontend {
 						</div>
 						<div class="localform-actions">
 							<button type="submit" class="localform-submit">
-								<?php esc_html_e( 'Register', 'localform' ); ?>
+								<?php echo esc_html( Settings::get_submit_label() ); ?>
 							</button>
 						</div>
 					<?php endif; ?>

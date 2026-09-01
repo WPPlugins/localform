@@ -83,7 +83,7 @@ class Backup {
 			'plugin_version' => LOCALFORM_VERSION,
 			'generated_at'   => gmdate( 'Y-m-d H:i:s' ),
 			'site_url'       => home_url(),
-			'settings'       => (array) get_option( 'localform_settings', [] ),
+			'settings'       => self::exportable_settings(),
 			'forms'          => $forms,
 		];
 
@@ -95,6 +95,54 @@ class Backup {
 		 * @param array $backup The backup structure.
 		 */
 		return (array) apply_filters( 'localform_backup_data', $backup );
+	}
+
+	/**
+	 * Settings keys that are credentials rather than configuration, and are
+	 * therefore left out of a backup file.
+	 *
+	 * A backup is a plain JSON file somebody downloads, keeps on a laptop,
+	 * mails to a colleague and drops in whatever cloud folder is to hand. It
+	 * is the last place a live secret should be, and one of these - the
+	 * CAPTCHA secret key - used to ride along in every one of them.
+	 *
+	 * Leaving them out costs a restore very little: they are two fields to
+	 * paste back in on a site that has been rebuilt, and pasting them back in
+	 * is a decision somebody should be making anyway. The alternative, a
+	 * backup that silently carries working credentials for a third-party
+	 * account, is not a trade worth making.
+	 */
+	private const SECRET_SETTINGS = [
+		'captcha_secret_key',
+		'webhook_secret',
+	];
+
+	/**
+	 * The plugin settings as a backup should carry them: everything except
+	 * the credentials in SECRET_SETTINGS.
+	 *
+	 * The keys are dropped rather than blanked, which matters on the way back
+	 * in. Settings::sanitize() leaves a key alone when the payload does not
+	 * mention it - the same rule the email section already relies on - so an
+	 * omitted credential means "this backup has nothing to say about your
+	 * CAPTCHA key" rather than "clear it".
+	 *
+	 * Blanking them looked equivalent and was not. Restoring a backup onto the
+	 * site it came from would have wiped the CAPTCHA secret while leaving the
+	 * provider switched on, and Captcha::verify() checks the provider rather
+	 * than the key - so every challenge would have failed, and with it every
+	 * submission to every form using one. On a site being rebuilt from scratch
+	 * there is no stored key for this to preserve, so nothing is lost there
+	 * either way.
+	 */
+	private static function exportable_settings(): array {
+		$settings = (array) get_option( 'localform_settings', [] );
+
+		foreach ( self::SECRET_SETTINGS as $key ) {
+			unset( $settings[ $key ] );
+		}
+
+		return $settings;
 	}
 
 	/**

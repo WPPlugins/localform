@@ -22,6 +22,12 @@ class Submission_Handler {
 	public static function handle_token(): void {
 		check_ajax_referer( 'localform_submit', 'nonce' );
 
+		// Refused here as well as on submit: a token handed to a page on
+		// somebody else's site is the first half of the same request.
+		if ( ! Security::origin_is_allowed() ) {
+			wp_send_json_error( [ 'message' => __( 'Form not found.', 'localform' ) ], 403 );
+		}
+
 		$form_id = isset( $_POST['form_id'] ) ? (int) $_POST['form_id'] : 0;
 		if ( $form_id <= 0 ) {
 			wp_send_json_error( [ 'message' => __( 'Form not found.', 'localform' ) ], 400 );
@@ -39,6 +45,23 @@ class Submission_Handler {
 		check_ajax_referer( 'localform_submit', 'nonce' );
 
 		$form_id = isset( $_POST['form_id'] ) ? (int) $_POST['form_id'] : 0;
+
+		// The nonce above is a real per-person secret for somebody signed in
+		// and the same string for every signed-out visitor, so on a public
+		// form it is this that establishes the request came from a page here.
+		// See Security::origin_is_allowed().
+		//
+		// Logged, but deliberately not counted as a spam signal. The one way
+		// this misfires on a real visitor is a site answering on a hostname it
+		// does not consider its own - www against a bare domain that never
+		// redirects, say - and blocking that visitor afterwards would turn a
+		// configuration problem into a person who cannot use the site at all.
+		// The log entry is what makes it findable, under Settings > Security.
+		if ( ! Security::origin_is_allowed() ) {
+			Spam_Log::record( $form_id, 'origin', (string) get_http_origin() );
+			wp_send_json_error( [ 'message' => __( 'Submission rejected.', 'localform' ) ], 403 );
+		}
+
 		$form    = Form::get( $form_id );
 
 		if ( ! $form || $form->status !== 'publish' ) {

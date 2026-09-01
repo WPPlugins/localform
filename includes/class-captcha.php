@@ -183,12 +183,36 @@ class Captcha {
 			'response' => $token,
 		];
 
-		$ip = Security::get_client_ip();
-		if ( '' !== $ip ) {
-			$body['remoteip'] = $ip;
+		/**
+		 * Filters whether the visitor's IP address is sent to the challenge
+		 * provider along with the solved token.
+		 *
+		 * Off by default, and deliberately. `remoteip` is optional in both
+		 * Turnstile's and hCaptcha's verify APIs - it lets the provider
+		 * sharpen its own scoring a little - and sending it means every
+		 * submission hands a third party, in most cases outside the EU, an
+		 * address the plugin has gone to some trouble not to keep itself: it
+		 * is not in the responses table, and the spam log holds only a salted
+		 * hash of it. Leaking it out the side door would have made all of that
+		 * decoration.
+		 *
+		 * Turn it on if the extra signal is worth the transfer on your site,
+		 * and say so in your privacy policy if you do.
+		 *
+		 * @since 2.8.0
+		 *
+		 * @param bool $send    Whether to send the address. Default false.
+		 * @param int  $form_id Form being submitted.
+		 */
+		if ( apply_filters( 'localform_captcha_send_ip', false, $form_id ) ) {
+			$ip = Security::get_client_ip();
+
+			if ( '' !== $ip ) {
+				$body['remoteip'] = $ip;
+			}
 		}
 
-		$response = wp_remote_post(
+		$response = wp_safe_remote_post(
 			self::providers()[ $provider ]['verify'],
 			[
 				'timeout' => 5,

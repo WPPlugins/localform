@@ -49,6 +49,17 @@ class Form {
 	 */
 	public const ACCESS_MODES = [ 'public', 'members', 'roles' ];
 
+	/**
+	 * How many addresses one form's admin notification may be sent to.
+	 *
+	 * There is a cap at all because this box is reachable by anybody holding
+	 * `localform_manage_forms`, which is not necessarily an administrator,
+	 * and a list with no ceiling is a mail relay with a text field in front
+	 * of it. Ten is the same ceiling Pro's scheduled export mails to, so the
+	 * two features answer "how many people can this reach?" the same way.
+	 */
+	public const MAX_NOTIFICATION_RECIPIENTS = 10;
+
 	public static function table(): string {
 		global $wpdb;
 		return $wpdb->prefix . LOCALFORM_TABLE_FORMS;
@@ -494,13 +505,60 @@ class Form {
 	public static function sanitize_notifications( array $notifications ): array {
 		return [
 			'admin_enabled'        => ! empty( $notifications['admin_enabled'] ),
-			'admin_email'          => sanitize_email( $notifications['admin_email'] ?? '' ),
+			'admin_email'          => self::sanitize_email_list( (string) ( $notifications['admin_email'] ?? '' ) ),
 			'confirmation_enabled' => ! empty( $notifications['confirmation_enabled'] ),
 			'confirmation_field'   => sanitize_key( $notifications['confirmation_field'] ?? '' ),
 			'confirmation_subject' => sanitize_text_field( $notifications['confirmation_subject'] ?? '' ),
 			'confirmation_message' => sanitize_textarea_field( $notifications['confirmation_message'] ?? '' ),
 			'confirmation_ics'     => ! empty( $notifications['confirmation_ics'] ),
 		];
+	}
+
+	/**
+	 * Normalize a typed list of email addresses to a comma-separated string.
+	 *
+	 * Stored in the one `admin_email` string it has always been stored in, so
+	 * a form saved before this existed needs no migration and a form saved
+	 * after it needs no new column - and everything downstream that reads the
+	 * setting keeps reading one value.
+	 *
+	 * Takes whatever separator somebody pastes, because the thing being
+	 * pasted is usually a line out of a mail client: commas, semicolons and
+	 * newlines all split. Order is kept, duplicates are dropped case-blind,
+	 * and the list stops at MAX_NOTIFICATION_RECIPIENTS.
+	 *
+	 * An address that is not one is dropped rather than failing the save. The
+	 * rest of a form's notification settings are worth keeping over a typo,
+	 * and the field shows what survived the moment the builder reloads, which
+	 * is a plainer answer than an error message about a box that still holds
+	 * the mistake.
+	 *
+	 * @param string $value Raw field value.
+	 * @return string Valid addresses, comma-separated, or '' when none were.
+	 */
+	public static function sanitize_email_list( string $value ): string {
+		$parts = preg_split( '/[,;\s]+/', $value ) ?: [];
+		$valid = [];
+
+		foreach ( $parts as $part ) {
+			$email = sanitize_email( $part );
+			if ( '' === $email || ! is_email( $email ) ) {
+				continue;
+			}
+
+			$key = strtolower( $email );
+			if ( isset( $valid[ $key ] ) ) {
+				continue;
+			}
+
+			$valid[ $key ] = $email;
+
+			if ( count( $valid ) >= self::MAX_NOTIFICATION_RECIPIENTS ) {
+				break;
+			}
+		}
+
+		return implode( ', ', $valid );
 	}
 
 	/**

@@ -1291,6 +1291,349 @@
     // Replaced with the scroll-spy once the nav exists, so anything that
     // shows or hides a card can ask the nav to catch up with it.
     var refreshSettingsNav = function () {};
+    // Cards on the Settings tab. Each one grows a header that carries its
+    // on/off switch and a line of what it is currently set to, and folds its
+    // body away while that switch is off.
+    //
+    // Built by reading the page rather than from a list, for the same reason
+    // the section menu below is: a panel opened with Settings_Card::open()
+    // gets the header, the fold and its menu entry without registering
+    // anything anywhere. A card names its master switch in
+    // `data-localform-master`; one with no single on/off switch names nothing
+    // and stays open, which is the right answer for General and Event Details
+    // rather than an oversight.
+    //
+    // Nothing here changes what posts. The master switch is MOVED into the
+    // header - the same input, the same name, still inside the form - and a
+    // folded body is hidden, never detached. That is the bargain light mode
+    // and the site-wide feature switches already make, and it is what makes
+    // folding safe to do on a card somebody has half filled in.
+    //
+    // Summary lines live in a registry keyed by card id so an add-on can
+    // describe its own card. A card with no entry falls back to On/Off from
+    // its master switch; one with neither says nothing.
+    window.localformSettingsSummaries = window.localformSettingsSummaries || {};
+
+    function settingsStrings() {
+      return (window.localform_admin && window.localform_admin.strings) || {};
+    }
+
+    function isChecked(id) {
+      var el = id ? document.getElementById(id) : null;
+      return !!(el && el.checked);
+    }
+
+    // Reads like a sentence of settings rather than a table: "Max 40 · closes
+    // 12 Mar". Empty parts drop out, so a form that set one of the two does
+    // not get a stray separator.
+    function joinSummary(parts) {
+      var kept = [];
+      parts.forEach(function (part) {
+        if (part) {
+          kept.push(part);
+        }
+      });
+      return kept.join(" · ");
+    }
+
+    // A date input holds an ISO value; this is the one place the tab turns one
+    // into something to read. Anchored at midday so a timezone an hour behind
+    // cannot roll it back a day.
+    function shortDate(value) {
+      if (!value) {
+        return "";
+      }
+      var date = new Date(String(value).slice(0, 10) + "T12:00:00");
+      if (isNaN(date.getTime())) {
+        return String(value);
+      }
+      try {
+        return date.toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+        });
+      } catch (e) {
+        return String(value);
+      }
+    }
+
+    var coreSummariesRegistered = false;
+    function registerCoreSummaries() {
+      if (coreSummariesRegistered) {
+        return;
+      }
+      coreSummariesRegistered = true;
+
+      var s = settingsStrings();
+      var registry = window.localformSettingsSummaries;
+
+      var core = {
+        "localform-section-appearance": function () {
+          return joinSummary([
+            isChecked("localform_use_theme_style")
+              ? s.summary_theme_style
+              : s.summary_fullscreen,
+            isChecked("localform_show_event_card")
+              ? s.summary_event_card_on
+              : s.summary_event_card_off,
+            isChecked("localform_light_mode") ? s.summary_light_mode : "",
+          ]);
+        },
+
+        "localform-section-form-access": function ($card) {
+          var $mode = $card.find('input[name="access"]:checked');
+          if (!$mode.length) {
+            return "";
+          }
+          return $mode
+            .closest("label")
+            .find(".localform-access-mode-label")
+            .text()
+            .trim();
+        },
+
+        "localform-section-event": function ($card) {
+          var start = $card.find("#localform_event_date").val();
+          if (!start) {
+            return s.summary_no_date || "";
+          }
+          var end = $card.find("#localform_event_end_date").val();
+          var time = $card.find("#localform_event_time").val();
+          var when = shortDate(start);
+          if (end && end !== start) {
+            when += " – " + shortDate(end);
+          }
+          return joinSummary([when, time || ""]);
+        },
+
+        "localform-section-limits": function ($card) {
+          if (!isChecked("localform_accepting_responses")) {
+            return s.summary_closed || "";
+          }
+          var max = $card.find("#localform_max_submissions").val();
+          var closes = $card.find("#localform_registration_closes").val();
+          return (
+            joinSummary([
+              max ? String(s.summary_max || "Max %s").replace("%s", max) : "",
+              closes
+                ? String(s.summary_closes || "closes %s").replace(
+                    "%s",
+                    shortDate(closes),
+                  )
+                : "",
+            ]) || s.summary_open || ""
+          );
+        },
+
+        "localform-section-notifications": function () {
+          var admin = isChecked("localform_notify_admin");
+          var confirmation = isChecked("localform_confirmation_enabled");
+          if (!admin && !confirmation) {
+            return s.summary_no_emails || "";
+          }
+          return joinSummary([
+            confirmation ? s.summary_confirmation_on : "",
+            admin ? s.summary_admin_on : "",
+          ]);
+        },
+
+        "localform-section-spam": function () {
+          return isChecked("localform_security_override")
+            ? s.summary_own_spam || ""
+            : s.summary_site_spam || "";
+        },
+
+        "localform-section-quiz": function ($card) {
+          if (!isChecked("localform_quiz_enabled")) {
+            return s.summary_off || "";
+          }
+          var pass = $card.find("#localform_quiz_pass_mark").val();
+          return pass
+            ? String(s.summary_pass_mark || "Pass mark %s%").replace("%s", pass)
+            : s.summary_graded || "";
+        },
+
+        "localform-section-custom-fields": function ($card) {
+          var filled = $card
+            .find('.localform-custom-field-row input[name="custom_fields[key][]"]')
+            .filter(function () {
+              return $.trim(this.value) !== "";
+            }).length;
+
+          if (!filled) {
+            return s.summary_none || "";
+          }
+          if (filled === 1) {
+            return s.summary_one_pair || "1 pair";
+          }
+          return String(s.summary_n_pairs || "%d pairs").replace("%d", filled);
+        },
+      };
+
+      // An add-on that registered first keeps its entry: a card's own plugin
+      // knows better than this map what is worth saying about it.
+      Object.keys(core).forEach(function (id) {
+        if (!registry[id]) {
+          registry[id] = core[id];
+        }
+      });
+    }
+
+    // Every card on the tab, in page order, with what the nav needs to draw a
+    // dot beside it. Filled by buildSettingsCards(), read by updateNav().
+    var settingsCards = {};
+
+    function buildSettingsCards($inner) {
+      registerCoreSummaries();
+
+      var s = settingsStrings();
+      var chevron =
+        '<span class="localform-settings-card-chevron" aria-hidden="true">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">' +
+        '<polyline points="9 6 15 12 9 18"></polyline></svg></span>';
+
+      $inner.children(".localform-settings-card").each(function (i) {
+        var $card = $(this);
+        var $h3 = $card.children("h3").first();
+        if (!$h3.length) {
+          return;
+        }
+
+        var id = $card.attr("id") || "localform-section-auto-" + i;
+        $card.attr("id", id);
+
+        // Looked up by id rather than through a selector: the value comes
+        // from an add-on's markup, and a stray character in it would throw
+        // out of Sizzle and take the whole tab with it.
+        var masterId = $card.attr("data-localform-master") || "";
+        var masterEl = masterId ? document.getElementById(masterId) : null;
+        var $master =
+          masterEl && $card[0].contains(masterEl) ? $(masterEl) : $();
+
+        var $head = $('<div class="localform-settings-card-head"></div>');
+        var $summary = $('<span class="localform-settings-card-summary"></span>');
+        var $rest = $h3.nextAll();
+
+        // The same class marks the card as "the builder has been through
+        // this one". `.localform-settings-card` is shared with the site-wide
+        // Settings screen, which has no JS building headers for it and must
+        // keep the padding and the underlined heading it has always had.
+        $card.addClass("has-head");
+        $h3.before($head);
+        if ($rest.length) {
+          $rest.wrapAll('<div class="localform-settings-card-body"></div>');
+        }
+        var $body = $card.children(".localform-settings-card-body");
+
+        // A master that is not on the page leaves the card open. Payments
+        // before a provider is connected renders the explanation and none of
+        // the controls: folding away the reason why would be the one thing
+        // that screen must not do. A card with nothing under its heading has
+        // nothing to fold either.
+        var hasMaster = $master.length === 1 && $body.length === 1;
+
+        var entry = { id: id, $card: $card, master: hasMaster ? $master : null };
+        settingsCards[id] = entry;
+
+        var setSummary = function () {
+          var fn = window.localformSettingsSummaries[id];
+          var text = "";
+          if (typeof fn === "function") {
+            try {
+              text = fn($card) || "";
+            } catch (e) {
+              text = "";
+            }
+          } else if (hasMaster) {
+            text = $master[0].checked ? s.summary_on || "" : s.summary_off || "";
+          }
+          $summary.text(text);
+        };
+        entry.setSummary = setSummary;
+
+        if (!hasMaster) {
+          $head.append($h3).append($summary);
+          setSummary();
+          return;
+        }
+
+        var bodyId = id + "-body";
+        $body.attr("id", bodyId);
+
+        var $fold = $(
+          '<button type="button" class="localform-settings-card-fold" aria-controls="' +
+            bodyId +
+            '"></button>',
+        );
+        $fold.append(chevron).append($h3);
+        $head.append($fold).append($summary);
+
+        // The switch moves out of the body and into the header. Its label
+        // stays behind with the sentence it was written as - "Keep taking
+        // registrations once the form is full" says more than the card title
+        // does - and still works, because a label reaches its input by `for`
+        // wherever the input has got to.
+        var $label = $master.closest("label");
+        var labelText = $.trim($label.text());
+        if (labelText) {
+          $master.attr("aria-label", labelText);
+        }
+        $label.addClass("localform-toggle-master-moved");
+        $head.append($master);
+
+        var setFolded = function (folded) {
+          $card.toggleClass("is-folded", folded);
+          $card.data("lfFolded", folded);
+          $fold.attr("aria-expanded", folded ? "false" : "true");
+        };
+        entry.setFolded = setFolded;
+
+        $fold.on("click", function () {
+          setFolded(!$card.hasClass("is-folded"));
+        });
+
+        $master.on("change", function () {
+          // Turning a feature on opens it in the same gesture: nobody switches
+          // something on in order to leave it alone.
+          setFolded(!this.checked);
+          setSummary();
+          // The dot beside this card in the section menu just changed.
+          refreshSettingsNav();
+        });
+
+        setFolded(!$master[0].checked);
+        setSummary();
+      });
+
+      // Rows that belong to a switch above them. Same bargain as the fold: the
+      // inputs stay in the DOM and keep posting, so a confirmation email
+      // switched off for a fortnight comes back with its subject line intact.
+      $inner.find("[data-localform-shown-when]").each(function () {
+        var $block = $(this);
+        var source = document.getElementById(
+          $block.attr("data-localform-shown-when"),
+        );
+        if (!source) {
+          return;
+        }
+        var sync = function () {
+          $block.toggleClass("is-dependent-hidden", !source.checked);
+        };
+        $(source).on("change", sync);
+        sync();
+      });
+
+      // Any change anywhere on the tab can move a summary - a date typed into
+      // Event Details, a pass mark, a custom field key - so they are all
+      // recomputed together rather than each wiring up its own listener.
+      var refreshSummaries = function () {
+        Object.keys(settingsCards).forEach(function (id) {
+          settingsCards[id].setSummary();
+        });
+      };
+      $inner.on("change input", "input, select, textarea", refreshSummaries);
+    }
+
     function buildSettingsNav() {
       if (settingsNavBuilt) {
         return;
@@ -1305,8 +1648,14 @@
         return;
       }
 
+      // Headers, folds and summaries first: the nav below reads the headings
+      // this moves, and an add-on's card has to be wrapped before it is
+      // listed.
+      buildSettingsCards($inner);
+
       var sectionIcons = {
         "localform-section-general": "admin-settings",
+        "localform-section-appearance": "admin-appearance",
         "localform-section-event": "calendar-alt",
         "localform-section-limits": "chart-bar",
         "localform-section-form-access": "lock",
@@ -1324,6 +1673,7 @@
         "localform-section-payments": "money-alt",
         "localform-section-waitlist": "clock",
         "localform-section-scheduled-export": "download",
+        "localform-section-mailing-list": "email",
       };
 
       // A flat list of everything on this tab runs to fourteen entries on a
@@ -1345,6 +1695,7 @@
 
       var sectionGroups = {
         "localform-section-general": "form",
+        "localform-section-appearance": "form",
         "localform-section-form-access": "form",
         "localform-section-quiz": "form",
         // Webhook metadata rather than anything about the form itself, so it
@@ -1360,12 +1711,15 @@
         "localform-section-notifications": "responses",
         "localform-section-scheduled-export": "responses",
         "localform-section-spam": "responses",
+        "localform-section-mailing-list": "responses",
       };
 
       var sections = [];
       $inner.find("> .localform-settings-card").each(function (i) {
         var $card = $(this);
-        var $h3 = $card.find("> h3").first();
+        var $h3 = $card
+          .find("> .localform-settings-card-head h3, > h3")
+          .first();
         if (!$h3.length) {
           return;
         }
@@ -1421,8 +1775,10 @@
               '<span class="localform-settings-nav-label">' +
               escapeHtml(s.label) +
               "</span>" +
+              '<span class="localform-settings-nav-dot" hidden></span>' +
               "</button>",
           );
+          s.$dot = $item.find(".localform-settings-nav-dot");
           $item.on("click", function () {
             var $target = $("#" + s.id);
             if (!$target.length) {
@@ -1436,10 +1792,69 @@
         });
       });
 
+      // Fourteen cards and something like a hundred controls is past the
+      // distance anybody scans, so the column gets a way to ask for one of
+      // them by name. It filters the cards, and the menu follows because
+      // updateNav() already drops an entry for a card that is not on screen.
+      var $filter = $(
+        '<div class="localform-settings-filter">' +
+          '<svg class="localform-settings-filter-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+          '<circle cx="11" cy="11" r="7"></circle>' +
+          '<line x1="16.5" y1="16.5" x2="21" y2="21"></line>' +
+          "</svg>" +
+          '<input type="search" class="localform-settings-filter-input">' +
+          "</div>",
+      );
+      var $filterInput = $filter.find("input");
+      $filterInput.attr({
+        placeholder: navStrings.settings_filter || "Filter settings",
+        "aria-label": navStrings.settings_filter || "Filter settings",
+      });
+
+      var $empty = $(
+        '<p class="localform-settings-filter-empty" hidden>' +
+          escapeHtml(navStrings.settings_filter_none || "Nothing matches that.") +
+          "</p>",
+      );
+
+      $filterInput.on("input search", function () {
+        var query = $.trim(this.value).toLowerCase();
+        var hits = 0;
+
+        $inner.children(".localform-settings-card").each(function () {
+          var $card = $(this);
+
+          if (!query) {
+            $card.removeClass("is-filtered-out");
+            // Back to the state the card's own switch asks for, so clearing
+            // the box does not leave the tab unfolded end to end.
+            var entry = settingsCards[$card.attr("id")];
+            if (entry && entry.setFolded && entry.master) {
+              entry.setFolded(!entry.master[0].checked);
+            }
+            return;
+          }
+
+          var hit = $card.text().toLowerCase().indexOf(query) !== -1;
+          $card.toggleClass("is-filtered-out", !hit);
+          if (hit) {
+            hits++;
+            // A match inside a folded body is a match nobody can see.
+            $card.removeClass("is-folded");
+          }
+        });
+
+        $empty.prop("hidden", !query || hits > 0);
+        updateNav();
+      });
+
       // Wrap nav + settings inner in a two-column grid wrapper.
       var $wrapper = $('<div class="localform-settings-nav-wrapper"></div>');
+      var $navCol = $('<div class="localform-settings-nav-col"></div>');
       $inner.before($wrapper);
-      $wrapper.append($nav).append($inner);
+      $navCol.append($filter).append($nav);
+      $wrapper.append($navCol).append($inner);
+      $inner.prepend($empty);
 
       // Scroll-spy: highlight the nav item whose section is nearest the top.
       //
@@ -1465,9 +1880,18 @@
 
         sections.forEach(function (s) {
           var $el = $("#" + s.id);
-          var visible = $el.length > 0 && $el.is(":visible");
+          var visible =
+            $el.length > 0 && $el.is(":visible") && !$el.hasClass("is-filtered-out");
 
           s.$item.toggle(visible);
+
+          if (s.$dot) {
+            var entry = settingsCards[s.id];
+            s.$dot.prop(
+              "hidden",
+              !(entry && entry.master && entry.master[0].checked),
+            );
+          }
 
           if (!visible) {
             return;

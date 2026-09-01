@@ -2202,6 +2202,123 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   border-bottom: 1px solid var(--lf-border);
 }
 
+/* ---- The builder's settings cards -------------------------------------
+   Everything under `.has-head` belongs to the form builder's Settings tab,
+   where admin.js gives each card a header carrying its on/off switch and a
+   line of what it is set to. The class is the marker that the JS has been
+   through this card: `.localform-settings-card` is shared with the site-wide
+   Settings screen, which builds no headers and has to keep the padding and
+   the underlined heading it has always had.
+
+   The point of the fold is arithmetic. A Pro form's tab renders fourteen
+   cards and something like a hundred controls; a form using none of the
+   optional features still had about fifty-five of them on screen, because a
+   card rendered its whole body whether or not the feature was on. Off now
+   costs one row. */
+.localform-settings-card.has-head {
+  padding: 0;
+}
+
+.localform-settings-card.has-head > .localform-settings-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 24px;
+}
+
+/* Only a card with something below the header earns the rule under it. */
+.localform-settings-card.has-head:not(.is-folded)
+  > .localform-settings-card-head {
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.localform-settings-card.has-head > .localform-settings-card-body {
+  padding: 16px 24px 20px;
+}
+
+.localform-settings-card.has-head.is-folded > .localform-settings-card-body {
+  display: none;
+}
+
+/* The heading keeps its size and weight and gives up the spacing it used to
+   own: the header it now sits in provides that. */
+.localform-settings-card.has-head .localform-settings-card-head h3 {
+  margin: 0;
+  padding: 0;
+  border-bottom: none;
+}
+
+/* The fold control is the chevron and the title together - a comfortable
+   target - while the master switch beside it stays a switch, so flipping a
+   feature on never reads as "collapse this". */
+.localform-settings-card-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--lf-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.localform-settings-card-fold:focus-visible {
+  outline: 2px solid var(--lf-purple);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.localform-settings-card-chevron {
+  display: flex;
+  flex: none;
+  color: var(--lf-muted);
+  transition: transform 0.15s ease;
+}
+
+.localform-settings-card.has-head:not(.is-folded)
+  .localform-settings-card-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .localform-settings-card-chevron {
+    transition: none;
+  }
+}
+
+/* What the card is currently set to - "Max 40 · closes 12 Mar" - so the state
+   of a form can be read down the page instead of opened card by card. Quiet
+   and right-aligned: it sits beside a heading, not under it. */
+.localform-settings-card-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--lf-muted);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The label the master switch left behind. It keeps the sentence it was
+   written as, and still reaches the switch by `for`, so clicking it works
+   from the body while the switch itself lives in the header. */
+.localform-form-settings label.localform-toggle-master-moved {
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* A row that belongs to a switch above it - the confirmation email's subject
+   line, the waiting list's messages. Hidden, never dropped: the inputs stay
+   in the DOM and keep posting, so a feature switched off for a fortnight
+   comes back with everything it was given. */
+.is-dependent-hidden {
+  display: none;
+}
+
 /* Sub-heading inside a settings card, for a card that holds two separate
    actions (e.g. download a backup vs. restore one). */
 .localform-settings-card h4 {
@@ -2256,6 +2373,40 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 
 .localform-form-settings input[type="radio"] {
   border-radius: 50%;
+}
+
+/* A date, a time or a datetime is as wide as the value it holds. The rule
+   above stretches an input to the width of the card, which is what a text box
+   wants and the wrong shape for ten characters of date: the box reads as a
+   field that failed to load, and a date stacked on its time reads as two
+   settings rather than one. Pro's More dates panel already had to undo this
+   row by row (event-dates.css); saying it here means every date in the
+   builder - the Event Details card, the registration window, an add-on's
+   panel - is the same size. */
+.localform-form-settings input[type="date"],
+.localform-form-settings input[type="time"],
+.localform-form-settings input[type="datetime-local"] {
+  width: auto;
+  max-width: 100%;
+}
+
+/* Two controls that are one setting - an end date and its time, a currency
+   and its amount - on one line, in the order they are read. A span rather
+   than a div: these sit inside the <p> a settings row is. */
+.localform-field-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.localform-field-inline input[type="number"] {
+  width: 7em;
+}
+
+.localform-price-currency {
+  font-size: 13px;
+  color: var(--lf-text-secondary);
 }
 
 .localform-slug-field {
@@ -3046,7 +3197,75 @@ input[type="checkbox"].localform-switch-input:focus-visible {
   max-width: 640px;
 }
 
-.localform-settings-nav-wrapper.is-nav-collapsed .localform-settings-nav {
+.localform-settings-nav-wrapper.is-nav-collapsed .localform-settings-nav-col {
+  display: none;
+}
+
+/* Filter box and section menu, stacked. This is what sticks - the box has to
+   stay reachable from wherever the tab is scrolled to, or it is only useful
+   at the top of a page whose length is the reason it exists. */
+.localform-settings-nav-col {
+  position: sticky;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 120px);
+}
+
+.localform-settings-filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  padding: 0 10px;
+}
+
+.localform-settings-filter-icon {
+  flex: none;
+  color: var(--lf-muted);
+}
+
+/* Two classes, to outrank the full-width bordered box every other input on
+   the tab is: this one is already inside a bordered box of its own. */
+.localform-settings-filter .localform-settings-filter-input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+  color: var(--lf-text);
+}
+
+.localform-settings-filter .localform-settings-filter-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.localform-settings-filter:focus-within {
+  border-color: var(--lf-purple);
+}
+
+.localform-settings-filter-empty {
+  margin: 0;
+  padding: 20px 24px;
+  background: var(--lf-surface);
+  border-radius: var(--lf-radius);
+  box-shadow: var(--lf-shadow-card);
+  font-size: 13px;
+  color: var(--lf-text-secondary);
+}
+
+/* A card the filter box ruled out. The nav drops its entry to match - see
+   updateNav(). */
+.localform-settings-card.is-filtered-out {
   display: none;
 }
 
@@ -3056,8 +3275,6 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 }
 
 .localform-settings-nav {
-  position: sticky;
-  top: 96px;
   background: var(--lf-surface);
   border-radius: var(--lf-radius);
   box-shadow: var(--lf-shadow-card);
@@ -3067,7 +3284,7 @@ input[type="checkbox"].localform-switch-input:focus-visible {
      entries cannot be reached at all. It scrolls inside itself instead;
      overflow-x stays hidden so items are still clipped to the rounded
      corners. */
-  max-height: calc(100vh - 120px);
+  min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -3129,9 +3346,22 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 }
 
 .localform-settings-nav-label {
+  flex: 1 1 auto;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Marks a feature this form actually uses, so the column answers "what does
+   this form do" without opening a single card. Six pixels and no label on
+   purpose: it is a thing to notice while scanning past, not to read. */
+.localform-settings-nav-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lf-purple);
 }
 
 @media (max-width: 900px) {
@@ -3139,7 +3369,7 @@ input[type="checkbox"].localform-switch-input:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .localform-settings-nav {
+  .localform-settings-nav-col {
     display: none;
   }
 }

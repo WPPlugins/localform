@@ -22,8 +22,94 @@ class Security {
 	/** Salt scheme for every HMAC in this class. */
 	private const SALT_SCHEME = 'localform_spam';
 
+	/**
+	 * What a stored secret looks like in a settings field.
+	 *
+	 * Credentials used to be printed back into their own inputs on every
+	 * settings page load - a `type="password"` field hides a value from the
+	 * person looking at the screen, and from nobody else. The Stripe live key
+	 * sat in the DOM for any browser extension, any devtools pane, any
+	 * screen-share, and any cross-site scripting bug anywhere in wp-admin,
+	 * including ones in other plugins.
+	 *
+	 * So the field carries this instead, and the save path swaps it back for
+	 * whatever is stored. Three gestures, all of them the obvious one:
+	 * leaving the field alone keeps the key, typing over it replaces the key,
+	 * and clearing it removes the key.
+	 *
+	 * The bullets are deliberate: a placeholder attribute on an empty field
+	 * looks identical whether a key is set or not, which is exactly the
+	 * question somebody opening this screen is trying to answer.
+	 */
+	public const SECRET_MASK = '••••••••••••';
+
 	public static function init(): void {
 		add_filter( 'localform_default_settings', [ self::class, 'default_settings' ] );
+		add_filter( 'allowed_http_origins', [ self::class, 'allow_own_origin_with_port' ] );
+	}
+
+	/**
+	 * Add this site's own origin, port and all, to the list core will accept.
+	 *
+	 * Core's get_allowed_http_origins() rebuilds the origin from the host
+	 * alone and drops the port - there is a `@todo Preserve port?` sitting in
+	 * the function to that effect. A browser does not drop it, so on a site
+	 * reached at `localhost:8888`, or behind any proxy on a non-standard port,
+	 * every origin check would compare `http://localhost:8888` against
+	 * `http://localhost` and reject the site's own pages.
+	 *
+	 * @param string[] $origins Origins core will accept.
+	 * @return string[] The same list, plus this site's own with its port.
+	 */
+	public static function allow_own_origin_with_port( array $origins ): array {
+		foreach ( [ home_url(), admin_url() ] as $url ) {
+			$parts = wp_parse_url( $url );
+
+			if ( empty( $parts['host'] ) || empty( $parts['port'] ) ) {
+				continue;
+			}
+
+			foreach ( [ 'http', 'https' ] as $scheme ) {
+				$origins[] = $scheme . '://' . $parts['host'] . ':' . $parts['port'];
+			}
+		}
+
+		return array_values( array_unique( $origins ) );
+	}
+
+	/**
+	 * Whether this request came from a page on this site.
+	 *
+	 * The answer to the one gap a WordPress nonce leaves on a public form. A
+	 * nonce is derived from the current user and their session, which makes it
+	 * a genuine per-person secret for somebody signed in - and for a signed-out
+	 * visitor there is no user and no session, so every anonymous visitor
+	 * receives the identical value. Anyone can load the public form page, read
+	 * that value, and put it in a form on their own site.
+	 *
+	 * What that buys an attacker is small but not nothing: a submission made
+	 * from a visitor's browser rather than their own carries that visitor's IP
+	 * address, so a page that quietly posts to somebody else's form can spend a
+	 * stranger's rate limit and get their address blocked by the spam filter.
+	 *
+	 * The Origin header closes it without a cookie, which matters here - the
+	 * plugin sets none, and a CSRF cookie would be the first. A browser sends
+	 * Origin on every cross-origin POST and cannot be talked out of it by the
+	 * page making the request, so a mismatch is conclusive.
+	 *
+	 * Absent is not a mismatch. A header that never arrived means an old
+	 * browser or a proxy that strips it, and turning those visitors away would
+	 * trade a small abuse for a real one. Only a header that is present and
+	 * wrong is refused.
+	 */
+	public static function origin_is_allowed(): bool {
+		$origin = get_http_origin();
+
+		if ( '' === (string) $origin ) {
+			return true;
+		}
+
+		return '' !== is_allowed_http_origin( $origin );
 	}
 
 	/**
@@ -774,6 +860,34 @@ class Security {
 		$key    = self::duplicate_key( $form_id, $data );
 
 		set_transient( $key, 1, $window );
+	}
+
+	/**
+	 * What to render in a settings field for a stored secret.
+	 *
+	 * @param string $stored The secret as saved, or '' when none is set.
+	 * @return string The mask when there is something to hide, otherwise ''.
+	 */
+	public static function mask_secret( string $stored ): string {
+		return '' === $stored ? '' : self::SECRET_MASK;
+	}
+
+	/**
+	 * Resolve what a settings form posted back for a secret field.
+	 *
+	 * Must run *before* the value is sanitized: every credential sanitizer
+	 * here checks the shape of the thing it is given (`sk_live_...`,
+	 * `whsec_...`), and would throw the mask away as malformed - saving the
+	 * screen would then silently disconnect the site's payment provider.
+	 *
+	 * @param mixed  $posted What the form sent for this field.
+	 * @param string $stored The secret as currently saved.
+	 * @return string The value to save.
+	 */
+	public static function unmask_secret( $posted, string $stored ): string {
+		$posted = is_scalar( $posted ) ? trim( (string) $posted ) : '';
+
+		return self::SECRET_MASK === $posted ? $stored : $posted;
 	}
 
 	/**

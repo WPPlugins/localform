@@ -177,7 +177,28 @@ class Webhook {
 			$args['headers']['X-LocalForm-Signature'] = hash_hmac( 'sha256', $payload, $secret );
 		}
 
-		$response = wp_remote_post( $log->url, $args );
+		/*
+		 * wp_safe_remote_post(), not wp_remote_post(): the URL is an
+		 * administrator's to set, but "an administrator set it" is a weaker
+		 * guarantee than it sounds. It is one stolen session, one over-trusted
+		 * editor, or one bug in any plugin that can write a form away from
+		 * being a request this server makes to an address of somebody else's
+		 * choosing - and the interesting addresses are the ones only this
+		 * server can reach. 169.254.169.254 hands out cloud credentials to
+		 * anything on the instance that asks.
+		 *
+		 * The safe variant runs the URL through wp_http_validate_url(), which
+		 * refuses loopback, private and link-local addresses. A site that
+		 * genuinely does deliver to an internal endpoint can allow that with
+		 * core's own `http_request_host_is_external` filter - a decision made
+		 * once, in code, rather than a door left open for every URL the
+		 * settings accept.
+		 */
+		add_filter( 'http_allowed_safe_ports', [ self::class, 'allow_this_webhooks_port' ], 10, 3 );
+
+		$response = wp_safe_remote_post( $log->url, $args );
+
+		remove_filter( 'http_allowed_safe_ports', [ self::class, 'allow_this_webhooks_port' ], 10 );
 
 		$code = 0;
 		$body = '';
@@ -210,6 +231,38 @@ class Webhook {
 		if ( ! $success && $attempts < self::MAX_ATTEMPTS ) {
 			self::schedule_delivery( $log_id );
 		}
+	}
+
+	/**
+	 * Let a webhook be delivered to a port outside core's short safe list.
+	 *
+	 * The safe list is 80, 443 and 8080, which is right for the general case
+	 * and wrong for this one. Half of what people point a webhook at is
+	 * something they run themselves on the port its own documentation gave it
+	 * - n8n on 5678, Node-RED on 1880, Home Assistant on 8123 - and every one
+	 * of those is an ordinary public host that happens not to be on 443.
+	 * Refusing them buys nothing: the address this check exists to keep the
+	 * server away from is an internal one, and an internal address is no less
+	 * internal for being on port 80.
+	 *
+	 * So the port rule is relaxed and the private-address rule is not. This is
+	 * added around one call and removed straight after, so it changes nothing
+	 * about any other request this site makes.
+	 *
+	 * @param int[]  $ports Ports core considers safe.
+	 * @param string $host  Host being requested.
+	 * @param string $url   The full URL.
+	 * @return int[] Ports to accept for this request.
+	 */
+	public static function allow_this_webhooks_port( $ports, $host = '', $url = '' ): array {
+		$ports = (array) $ports;
+		$port  = wp_parse_url( (string) $url, PHP_URL_PORT );
+
+		if ( $port ) {
+			$ports[] = (int) $port;
+		}
+
+		return $ports;
 	}
 
 	public static function extract_redirect_url( $response, string $body ): ?string {

@@ -111,6 +111,11 @@ class Email_Log {
 	public static function record( string $type, $to, string $subject, bool $sent, string $error = '', ?int $form_id = null, ?int $submission_id = null ): int {
 		global $wpdb;
 
+		// A form's admin notification may name up to ten people, which is a
+		// longer string than this column holds. Trimming it here is a trim of
+		// the *record*, after wp_mail() has already been handed the whole
+		// list - the email goes to everybody either way, and the log is
+		// deliberately a thin index rather than a copy of what was sent.
 		$recipient = is_array( $to ) ? implode( ', ', array_map( 'strval', $to ) ) : (string) $to;
 
 		$wpdb->insert(

@@ -124,7 +124,7 @@ class Settings {
 	public static function render_webhook_secret_field(): void {
 		$settings = self::get_settings();
 		?>
-		<input type="text" id="localform_webhook_secret" name="localform_settings[webhook_secret]" value="<?php echo esc_attr( $settings['webhook_secret'] ?? '' ); ?>" class="regular-text">
+		<input type="password" id="localform_webhook_secret" name="localform_settings[webhook_secret]" value="<?php echo esc_attr( Security::mask_secret( (string) ( $settings['webhook_secret'] ?? '' ) ) ); ?>" class="regular-text" autocomplete="new-password" spellcheck="false">
 		<p class="description"><?php esc_html_e( 'Used to sign outgoing webhooks with HMAC-SHA256.', 'localform' ); ?></p>
 		<?php
 	}
@@ -246,7 +246,12 @@ class Settings {
 
 		if ( $section === 'webhooks' ) {
 			$existing['default_webhook_url']    = isset( $input['default_webhook_url'] ) ? esc_url_raw( $input['default_webhook_url'] ) : '';
-			$existing['webhook_secret']         = sanitize_text_field( $input['webhook_secret'] ?? '' );
+			// Absent means the payload never mentioned it - an older backup,
+			// a restore, an add-on saving one field - and is not the same as
+			// an empty string, which means somebody cleared the box.
+			if ( isset( $input['webhook_secret'] ) ) {
+				$existing['webhook_secret'] = sanitize_text_field( Security::unmask_secret( $input['webhook_secret'], (string) ( $existing['webhook_secret'] ?? '' ) ) );
+			}
 			$existing['webhook_redirect_key']   = ! empty( $input['webhook_redirect_key'] ) ? sanitize_key( $input['webhook_redirect_key'] ) : 'redirect_url';
 			$existing['webhook_redirect_header'] = ! empty( $input['webhook_redirect_header'] ) ? sanitize_text_field( $input['webhook_redirect_header'] ) : 'X-LocalForm-Redirect';
 			return $existing;
@@ -316,6 +321,11 @@ class Settings {
 		}
 
 		if ( $section === 'data' ) {
+			// Only switchable when a key is actually configured: storing a 1
+			// that Encryption::is_enabled() then ignores would show a ticked
+			// box on a site encrypting nothing.
+			$existing['encrypt_submissions'] = ( ! empty( $input['encrypt_submissions'] ) && Encryption::is_available() ) ? 1 : 0;
+
 			$existing['submission_retention_days']  = max( 0, (int) ( $input['submission_retention_days'] ?? 0 ) );
 			$existing['webhook_log_retention_days'] = max( 1, (int) ( $input['webhook_log_retention_days'] ?? 30 ) );
 			$existing['email_log_retention_days']   = max( 1, (int) ( $input['email_log_retention_days'] ?? 30 ) );
@@ -331,7 +341,7 @@ class Settings {
 		}
 
 		if ( isset( $input['webhook_secret'] ) ) {
-			$output['webhook_secret'] = sanitize_text_field( $input['webhook_secret'] );
+			$output['webhook_secret'] = sanitize_text_field( Security::unmask_secret( $input['webhook_secret'], (string) ( $existing['webhook_secret'] ?? '' ) ) );
 		}
 
 		$output['webhook_redirect_key']    = ! empty( $input['webhook_redirect_key'] ) ? sanitize_key( $input['webhook_redirect_key'] ) : 'redirect_url';
@@ -385,6 +395,10 @@ class Settings {
 	 * @return array Sanitized keys, to merge over the stored settings.
 	 */
 	private static function sanitize_spam_settings( array $input ): array {
+		// The stored values, for the credential fields: they arrive masked when
+		// the person saving never touched them - see Security::unmask_secret().
+		$existing = (array) get_option( 'localform_settings', [] );
+
 		$clean = [
 			'content_filter_enabled' => ! empty( $input['content_filter_enabled'] ) ? 1 : 0,
 			'max_links'              => isset( $input['max_links'] ) ? max( 0, (int) $input['max_links'] ) : 5,
@@ -393,12 +407,24 @@ class Settings {
 			'blocked_ips'            => self::sanitize_lines( $input['blocked_ips'] ?? '' ),
 			'captcha_provider'       => in_array( $input['captcha_provider'] ?? '', array_keys( Captcha::providers() ), true ) ? $input['captcha_provider'] : '',
 			'captcha_site_key'       => sanitize_text_field( $input['captcha_site_key'] ?? '' ),
-			'captcha_secret_key'     => sanitize_text_field( $input['captcha_secret_key'] ?? '' ),
 			'captcha_mode'           => in_array( $input['captcha_mode'] ?? '', [ 'off', 'escalate', 'always' ], true ) ? $input['captcha_mode'] : 'off',
 			'captcha_escalate_after' => isset( $input['captcha_escalate_after'] ) ? max( 1, (int) $input['captcha_escalate_after'] ) : 2,
 			'spam_log_enabled'       => ! empty( $input['spam_log_enabled'] ) ? 1 : 0,
 			'spam_log_retention_days' => isset( $input['spam_log_retention_days'] ) ? max( 1, (int) $input['spam_log_retention_days'] ) : 30,
 		];
+
+		// Set only when the payload actually carries it. Absent means the
+		// caller never mentioned the key - a restored backup, which no longer
+		// ships credentials at all, or an add-on saving one field - and
+		// clearing it there would switch off a working challenge while leaving
+		// the provider selected, which fails every submission rather than
+		// none. An empty string still clears it, because that is somebody
+		// emptying the box on the settings screen.
+		if ( isset( $input['captcha_secret_key'] ) ) {
+			$clean['captcha_secret_key'] = sanitize_text_field(
+				Security::unmask_secret( $input['captcha_secret_key'], (string) ( $existing['captcha_secret_key'] ?? '' ) )
+			);
+		}
 
 		return $clean;
 	}

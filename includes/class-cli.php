@@ -20,6 +20,164 @@ class CLI {
 
 		\WP_CLI::add_command( 'localform forms', [ self::class, 'forms' ] );
 		\WP_CLI::add_command( 'localform export', [ self::class, 'export' ] );
+		\WP_CLI::add_command( 'localform encrypt-submissions', [ self::class, 'encrypt_submissions' ] );
+		\WP_CLI::add_command( 'localform decrypt-submissions', [ self::class, 'decrypt_submissions' ] );
+	}
+
+	/**
+	 * Encrypts responses that are still stored in the clear.
+	 *
+	 * Switching encryption on in the settings only affects responses saved
+	 * from that moment. This converts the ones already there. It is a command
+	 * rather than something the settings screen does because rewriting a whole
+	 * table is not a thing to start inside a page load that can time out
+	 * halfway.
+	 *
+	 * Safe to interrupt and safe to re-run: each row is converted in its own
+	 * write, and rows already encrypted are skipped.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--dry-run]
+	 * : Report what would be converted without writing anything.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp localform encrypt-submissions
+	 *     wp localform encrypt-submissions --dry-run
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 */
+	public static function encrypt_submissions( array $args, array $assoc_args ): void {
+		if ( ! Encryption::is_available() ) {
+			\WP_CLI::error( 'No encryption key is configured. Add LOCALFORM_ENCRYPTION_KEY to wp-config.php first.' );
+		}
+
+		if ( ! Encryption::is_enabled() ) {
+			\WP_CLI::warning( 'Encryption is switched off in the settings, so new responses will still be stored unencrypted. Converting the existing ones anyway.' );
+		}
+
+		self::convert_submissions( true, ! empty( $assoc_args['dry-run'] ) );
+	}
+
+	/**
+	 * Decrypts stored responses back to plain text.
+	 *
+	 * The way out. Run it before removing LOCALFORM_ENCRYPTION_KEY from
+	 * wp-config.php - taking the key away first leaves the responses
+	 * unreadable, and this command unable to help.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--dry-run]
+	 * : Report what would be converted without writing anything.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp localform decrypt-submissions
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Associative arguments.
+	 */
+	public static function decrypt_submissions( array $args, array $assoc_args ): void {
+		if ( ! Encryption::is_available() ) {
+			\WP_CLI::error( 'No encryption key is configured, so nothing can be decrypted. Restore LOCALFORM_ENCRYPTION_KEY in wp-config.php first.' );
+		}
+
+		if ( Encryption::is_enabled() ) {
+			\WP_CLI::error( 'Encryption is still switched on. Turn it off in Settings -> Data first, or new responses will be encrypted again as soon as this finishes.' );
+		}
+
+		self::convert_submissions( false, ! empty( $assoc_args['dry-run'] ) );
+	}
+
+	/**
+	 * Walks the responses table converting the `data` column one row at a time.
+	 *
+	 * Reads by id in batches rather than loading the table: a site with a
+	 * hundred thousand responses is exactly the site most likely to want this,
+	 * and it should not need the memory to hold them all at once.
+	 *
+	 * @param bool $encrypting True to encrypt plaintext rows, false to decrypt
+	 *                         sealed ones.
+	 * @param bool $dry_run    Report only.
+	 */
+	private static function convert_submissions( bool $encrypting, bool $dry_run ): void {
+		global $wpdb;
+
+		$table   = Submission::table();
+		$cursor  = 0;
+		$batch   = 200;
+		$changed = 0;
+		$failed  = 0;
+		$seen    = 0;
+
+		do {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare( "SELECT id, data FROM {$table} WHERE id > %d ORDER BY id ASC LIMIT %d", $cursor, $batch ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
+			);
+
+			if ( ! $rows ) {
+				break;
+			}
+
+			foreach ( $rows as $row ) {
+				$cursor = (int) $row->id;
+				++$seen;
+
+				$raw    = (string) $row->data;
+				$sealed = Encryption::is_envelope( $raw );
+
+				// Already in the shape being asked for.
+				if ( $sealed === $encrypting ) {
+					continue;
+				}
+
+				$converted = $encrypting ? Encryption::encrypt( $raw ) : Encryption::decrypt( $raw );
+
+				if ( null === $converted ) {
+					++$failed;
+					\WP_CLI::warning( sprintf( 'Response %d could not be converted.', (int) $row->id ) );
+					continue;
+				}
+
+				++$changed;
+
+				if ( $dry_run ) {
+					continue;
+				}
+
+				$wpdb->update( $table, [ 'data' => $converted ], [ 'id' => (int) $row->id ], [ '%s' ], [ '%d' ] );
+			}
+		} while ( count( $rows ) === $batch );
+
+		if ( ! $dry_run ) {
+			Submission::flush_cache();
+
+			if ( $encrypting && $changed > 0 ) {
+				update_option( Encryption::CIPHERTEXT_OPTION, 1, true );
+			}
+
+			// Only once the whole table has been walked with nothing left
+			// sealed can searching go back to using the index.
+			if ( ! $encrypting && 0 === $failed ) {
+				Encryption::forget_ciphertext();
+			}
+		}
+
+		$verb = $encrypting ? 'encrypted' : 'decrypted';
+
+		if ( $dry_run ) {
+			\WP_CLI::success( sprintf( '%d of %d responses would be %s.', $changed, $seen, $verb ) );
+			return;
+		}
+
+		if ( $failed > 0 ) {
+			\WP_CLI::warning( sprintf( '%d responses could not be converted and were left as they were.', $failed ) );
+		}
+
+		\WP_CLI::success( sprintf( '%d of %d responses %s.', $changed, $seen, $verb ) );
 	}
 
 	/**

@@ -149,11 +149,20 @@ class Builder_Features {
 	 *
 	 *     <div <?php Builder_Features::print_card_attributes( 'quiz' ); ?> id="...">
 	 *
+	 * A card that is switched on and off as a whole names the checkbox that
+	 * does it in `$master`. The builder then hoists that switch into the card's
+	 * header and folds the body away while it is off, so a feature this form
+	 * does not use costs one row instead of a screenful - see
+	 * `buildSettingsCards()` in assets/admin/admin.js. Leave it empty for a
+	 * card every form needs (General, Event Details): there is nothing to
+	 * collapse a card for when it cannot be turned off.
+	 *
 	 * @param string $slug          Feature slug from the registry.
 	 * @param string $extra_classes Further classes for the element, space separated.
+	 * @param string $master        Element ID of the card's master checkbox, if it has one.
 	 */
-	public static function print_card_attributes( string $slug, string $extra_classes = '' ): void {
-		self::print_attributes( $slug, 'localform-settings-card ' . $extra_classes );
+	public static function print_card_attributes( string $slug, string $extra_classes = '', string $master = '' ): void {
+		self::print_attributes( $slug, 'localform-settings-card ' . $extra_classes, $master );
 	}
 
 	/**
@@ -173,8 +182,9 @@ class Builder_Features {
 	 *
 	 * @param string $slug    Feature slug from the registry.
 	 * @param string $classes Classes for the element, space separated.
+	 * @param string $master  Element ID of the card's master checkbox, if it has one.
 	 */
-	private static function print_attributes( string $slug, string $classes ): void {
+	private static function print_attributes( string $slug, string $classes, string $master = '' ): void {
 		$list = array_filter( preg_split( '/\s+/', trim( $classes ) ) ?: [] );
 
 		if ( ! self::is_enabled( $slug ) ) {
@@ -186,6 +196,10 @@ class Builder_Features {
 			esc_attr( implode( ' ', $list ) ),
 			esc_attr( $slug )
 		);
+
+		if ( '' !== $master ) {
+			printf( ' data-localform-master="%s"', esc_attr( $master ) );
+		}
 	}
 
 	/**
