@@ -332,8 +332,14 @@ class Importer_Google_Forms extends Importer_Source {
 				];
 
 			case self::GRID:
-				$notes[] = $this->skipped( $label, __( 'grid', 'localform' ) );
-				return null;
+				$grid = $this->grid( $item, $label, $description, $required );
+
+				if ( null === $grid ) {
+					$notes[] = $this->skipped( $label, __( 'grid', 'localform' ) );
+					return null;
+				}
+
+				return $grid;
 
 			case self::FILE_UPLOAD:
 				$notes[] = $this->skipped( $label, __( 'file upload', 'localform' ) );
@@ -398,6 +404,64 @@ class Importer_Google_Forms extends Importer_Source {
 			'required'    => $required,
 			'placeholder' => in_array( $type, [ 'text', 'textarea' ], true ) ? $description : '',
 		];
+	}
+
+	/**
+	 * A grid question as one of LocalForm's own grids.
+	 *
+	 * Google keeps a grid as one entry per row, each carrying the same set of
+	 * columns and its own wording. The wording is what this needs: a grid
+	 * whose rows have none of it would import as a stack of unlabelled radio
+	 * buttons, so it is left out and reported instead - the same answer as
+	 * before, for the grids this genuinely cannot read.
+	 *
+	 * @param array<int, mixed> $item        Raw item record.
+	 * @param string            $label       The question's wording.
+	 * @param string            $description The question's help text.
+	 * @param bool              $required    Whether the first row is required.
+	 * @return array<string, mixed>|null
+	 */
+	private function grid( array $item, string $label, string $description, bool $required ): ?array {
+		$entries  = is_array( $item[4] ?? null ) ? $item[4] : [];
+		$rows     = [];
+		$columns  = [];
+		$multiple = false;
+
+		foreach ( $entries as $entry ) {
+			if ( ! is_array( $entry ) ) {
+				continue;
+			}
+
+			if ( ! $columns ) {
+				$columns = $this->options( $entry );
+			}
+
+			$row = is_array( $entry[3] ?? null ) ? ( $entry[3][0] ?? '' ) : '';
+
+			if ( is_string( $row ) && '' !== trim( $row ) ) {
+				$rows[] = [ 'label' => trim( $row ) ];
+			}
+
+			$required = $required || ! empty( $entry[2] );
+			// Google's tick-box grid is a grid whose entries accept several
+			// answers; the flag rides along with each row.
+			$multiple = $multiple || ! empty( $entry[11] );
+		}
+
+		if ( ! $rows || count( $columns ) < 2 ) {
+			return null;
+		}
+
+		// Google marks a tick-box grid on each of its entries; either kind
+		// lands on the matching grid here, so nothing about what the question
+		// asks has to change.
+		$type = $multiple ? 'checkbox_grid' : 'grid';
+
+		$question            = $this->question( $type, $label, $description, $required );
+		$question['matrix_rows'] = $rows;
+		$question['options']     = $columns;
+
+		return $question;
 	}
 
 	/**

@@ -99,3 +99,6 @@ delete_metadata( 'user', 0, 'localform_review_notice_snoozed_until', '', true );
 // email failure they dismissed.
 delete_metadata( 'user', 0, 'localform_responses_seen', '', true );
 delete_metadata( 'user', 0, 'localform_email_failure_dismissed', '', true );
+
+// Per-user flag recording that someone has been shown where Design moved to.
+delete_metadata( 'user', 0, 'localform_design_tab_hint_dismissed', '', true );

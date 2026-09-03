@@ -6,6 +6,20 @@
   // mode: nothing appears anywhere until a form puts a widget on screen.
   var captchaScripts = {};
 
+  /**
+   * The label a submit button goes back to once it has stopped saying
+   * "Submitting...". Read off the button itself: the label is per form, and a
+   * page can hold two forms whose buttons say different things - the
+   * localized fallback only ever carries the first form's.
+   */
+  function submitLabel(button) {
+    return (
+      (button && button.getAttribute("data-label")) ||
+      localform_public.submit ||
+      "Register"
+    );
+  }
+
   function loadCaptcha(config, callback) {
     var existing = window[config.global];
     if (existing && existing.render) {
@@ -43,7 +57,10 @@
       // promises it: poll briefly rather than render into nothing.
       var tries = 0;
       (function wait() {
-        if ((window[config.global] && window[config.global].render) || tries > 40) {
+        if (
+          (window[config.global] && window[config.global].render) ||
+          tries > 40
+        ) {
           ready();
           return;
         }
@@ -61,6 +78,62 @@
     forms.forEach(function (form) {
       var goToStep = null;
       var formId = form.getAttribute("data-form-id");
+
+      // A range input's value is otherwise invisible: the output beside it
+      // shows the number the handle is on. Purely visual - the input already
+      // announces its own value to a screen reader, which is why the output
+      // is aria-hidden in the markup.
+      form
+        .querySelectorAll(".localform-slider-input")
+        .forEach(function (slider) {
+          var output = slider.parentNode.querySelector(
+            ".localform-slider-value",
+          );
+          if (!output) return;
+
+          var show = function () {
+            output.textContent = slider.value;
+          };
+
+          slider.addEventListener("input", show);
+          show();
+        });
+
+      // A constant-sum question adds up as it is filled in, so somebody can
+      // see how far off the total they are without submitting to find out.
+      // The server checks the sum regardless; this only saves a round trip.
+      form.querySelectorAll(".localform-allocation").forEach(function (table) {
+        var sumEl = (table.parentNode || form).querySelector(
+          ".localform-allocation-sum",
+        );
+        if (!sumEl) return;
+
+        var inputs = table.querySelectorAll(".localform-allocation-input");
+        var target = parseFloat(table.getAttribute("data-total"));
+
+        var retotal = function () {
+          var sum = 0;
+          inputs.forEach(function (input) {
+            var amount = parseFloat(input.value);
+            if (!isNaN(amount)) sum += amount;
+          });
+
+          // Rounded to shake off floating-point dust like 99.99999999999999,
+          // then back to a number so a whole total reads as "100", not "100.00".
+          sum = Math.round(sum * 100) / 100;
+          sumEl.textContent = String(sum);
+          var parent = sumEl.closest(".localform-allocation-total");
+          if (parent) {
+            parent.classList.toggle("is-complete", sum === target);
+            parent.classList.toggle("is-over", sum > target);
+          }
+        };
+
+        inputs.forEach(function (input) {
+          input.addEventListener("input", retotal);
+        });
+        retotal();
+      });
 
       // Submission token: proves a browser ran this script, and carries a
       // server-signed issue time so the backend can tell a three-second fill
@@ -80,7 +153,12 @@
 
       // A challenge, if one is ever asked for. Nothing is loaded and nothing
       // is rendered until a submission comes back saying one is needed.
-      var captcha = { config: null, widgetId: null, token: null, loading: false };
+      var captcha = {
+        config: null,
+        widgetId: null,
+        token: null,
+        loading: false,
+      };
 
       function fetchToken(callback) {
         if (callback) tokenWaiters.push(callback);
@@ -170,7 +248,7 @@
               var response = JSON.parse(request.responseText);
             } catch (e) {
               submitButton.disabled = false;
-              submitButton.textContent = localform_public.submit || "Register";
+              submitButton.textContent = submitLabel(submitButton);
               showError(
                 messages,
                 localform_public.error ||
@@ -194,7 +272,7 @@
             }
 
             submitButton.disabled = false;
-            submitButton.textContent = localform_public.submit || "Register";
+            submitButton.textContent = submitLabel(submitButton);
 
             if (response.success) {
               if (response.data && response.data.redirect_url) {
@@ -234,10 +312,7 @@
               // The submission was otherwise fine, but this client has to
               // prove it is a person first. The widget is put on screen now,
               // and solving it resends what was already filled in.
-              if (
-                response.data &&
-                response.data.code === "captcha_required"
-              ) {
+              if (response.data && response.data.code === "captcha_required") {
                 showCaptcha(response.data);
                 return;
               }
@@ -302,7 +377,7 @@
 
           request.onerror = function () {
             submitButton.disabled = false;
-            submitButton.textContent = localform_public.submit || "Register";
+            submitButton.textContent = submitLabel(submitButton);
             showError(
               messages,
               localform_public.error ||
@@ -347,16 +422,19 @@
               return;
             }
 
-            captcha.widgetId = api.render(slot.appendChild(document.createElement("div")), {
-              sitekey: config.site_key,
-              callback: function (solved) {
-                captcha.token = solved;
-                submitButton.disabled = true;
-                submitButton.textContent =
-                  localform_public.submitting || "Submitting...";
-                send();
+            captcha.widgetId = api.render(
+              slot.appendChild(document.createElement("div")),
+              {
+                sitekey: config.site_key,
+                callback: function (solved) {
+                  captcha.token = solved;
+                  submitButton.disabled = true;
+                  submitButton.textContent =
+                    localform_public.submitting || "Submitting...";
+                  send();
+                },
               },
-            });
+            );
           });
         }
 
@@ -549,7 +627,7 @@
 
       function finishSuccess() {
         submitButton.disabled = false;
-        submitButton.textContent = localform_public.submit || "Register";
+        submitButton.textContent = submitLabel(submitButton);
         form.reset();
         showSuccess(messages, successMessage);
       }

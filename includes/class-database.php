@@ -133,6 +133,7 @@ class Database {
 			slug varchar(200) NOT NULL,
 			fields longtext NOT NULL,
 			success_message text NOT NULL,
+			submit_label varchar(255) DEFAULT NULL,
 			webhook_url varchar(500) DEFAULT NULL,
 			save_submissions tinyint(1) NOT NULL DEFAULT 1,
 			use_theme_style tinyint(1) NOT NULL DEFAULT 0,
@@ -377,6 +378,13 @@ class Database {
 			// on every existing form, which is what they were all doing.
 			10 => static function () use ( $forms ): void {
 				self::add_column( $forms, 'show_places_left', 'tinyint(1) NOT NULL DEFAULT 0 AFTER max_submissions' );
+			},
+
+			// This form's own submit button label. NULL on every existing
+			// form, which Form::submit_label() reads as "follow the label set
+			// under Settings" - what they were all doing already.
+			11 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'submit_label', 'varchar(255) DEFAULT NULL AFTER success_message' );
 			},
 		];
 	}

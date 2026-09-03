@@ -138,12 +138,35 @@ class Response_Summary {
 				return $base + [ 'kind' => 'choice', 'counts' => self::count_choices( $values, [ $accepted ] ) ];
 
 			case 'number':
+			case 'slider':
+				// A slider is a number with a track drawn round it, so it is
+				// summarized as one.
 				return $base + [ 'kind' => 'number' ] + self::number_stats( $values );
 
 			case 'rating':
 				$rating_min = (int) ( $field['rating_min'] ?? 1 );
 				$rating_max = (int) ( $field['rating_max'] ?? 5 );
+
+				// A Net Promoter question is a rating with a report of its
+				// own: the number people quote is not the average score but
+				// the share of promoters less the share of detractors.
+				if ( 'nps' === ( $field['rating_style'] ?? '' ) ) {
+					return $base + [ 'kind' => 'nps' ]
+						+ self::nps_stats( $values )
+						+ self::rating_stats( $values, $rating_min, $rating_max );
+				}
+
 				return $base + [ 'kind' => 'rating' ] + self::rating_stats( $values, $rating_min, $rating_max );
+
+			case 'likert':
+			case 'grid':
+			case 'checkbox_grid':
+			case 'ranking':
+			case 'allocation':
+				// One kind, whatever the columns are: a Likert adds means to
+				// the counts, a choice grid has none to add, and the card that
+				// draws them handles both.
+				return $base + [ 'kind' => 'matrix' ] + Matrix::summarize( $values, $field );
 
 			case 'date':
 				return $base + [ 'kind' => 'date', 'counts' => self::count_dates( $values ) ];
@@ -234,6 +257,59 @@ class Response_Summary {
 		return [
 			'avg'    => array_sum( $numbers ) / count( $numbers ),
 			'counts' => $counts,
+		];
+	}
+
+	/**
+	 * Net Promoter Score: the share of promoters less the share of detractors,
+	 * as a whole number between -100 and 100.
+	 *
+	 * The bands are the standard ones and are not configurable, because the
+	 * number is only comparable with anybody else's if they are: 9-10 promotes,
+	 * 7-8 is passive, and everything at or below 6 detracts. Passives count
+	 * towards the total and towards neither share, which is what pulls a score
+	 * down when most people are merely content.
+	 *
+	 * @param array $values Submitted values.
+	 * @return array{score:int,promoters:int,passives:int,detractors:int}|array{}
+	 */
+	private static function nps_stats( array $values ): array {
+		$promoters  = 0;
+		$passives   = 0;
+		$detractors = 0;
+		$total      = 0;
+
+		foreach ( $values as $value ) {
+			if ( ! is_numeric( $value ) ) {
+				continue;
+			}
+
+			$score = (int) round( (float) $value );
+
+			if ( $score < 0 || $score > 10 ) {
+				continue;
+			}
+
+			++$total;
+
+			if ( $score >= 9 ) {
+				++$promoters;
+			} elseif ( $score >= 7 ) {
+				++$passives;
+			} else {
+				++$detractors;
+			}
+		}
+
+		if ( 0 === $total ) {
+			return [];
+		}
+
+		return [
+			'score'      => (int) round( 100 * ( $promoters - $detractors ) / $total ),
+			'promoters'  => $promoters,
+			'passives'   => $passives,
+			'detractors' => $detractors,
 		];
 	}
 

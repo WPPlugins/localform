@@ -239,6 +239,11 @@ class Form {
 			'slug'              => sanitize_title( $data['slug'] ?? '' ),
 			'fields'            => wp_json_encode( self::sanitize_fields( (array) ( $data['fields'] ?? [] ) ) ),
 			'success_message'   => wp_kses_post( $data['success_message'] ?? __( 'Thank you for your registration.', 'localform' ) ),
+			// NULL means "no label of its own": the form follows the one set
+			// under Settings, including when that changes. An empty box
+			// means the same thing - there is nothing a blank button says
+			// that the site-wide label does not say better.
+			'submit_label'      => '' !== trim( (string) ( $data['submit_label'] ?? '' ) ) ? sanitize_text_field( $data['submit_label'] ) : null,
 			'webhook_url'       => ! empty( $data['webhook_url'] ) ? esc_url_raw( $data['webhook_url'] ) : null,
 			'save_submissions'  => isset( $data['save_submissions'] ) ? (int) (bool) $data['save_submissions'] : 1,
 			'use_theme_style'   => isset( $data['use_theme_style'] ) ? (int) (bool) $data['use_theme_style'] : 0,
@@ -374,6 +379,7 @@ class Form {
 			'slug'              => $form->slug . '-' . __( 'copy', 'localform' ),
 			'fields'            => $form->fields,
 			'success_message'   => $form->success_message,
+			'submit_label'      => $form->submit_label ?? '',
 			'webhook_url'       => $form->webhook_url,
 			'save_submissions'  => (bool) $form->save_submissions,
 			'use_theme_style'   => (bool) $form->use_theme_style,
@@ -575,6 +581,22 @@ class Form {
 		$choice = $form->light_mode ?? null;
 
 		return null === $choice ? Settings::default_light_mode() : (bool) $choice;
+	}
+
+	/**
+	 * The label on this form's submit button.
+	 *
+	 * A form that set one of its own overrides the site-wide label; a form
+	 * that did not (submit_label NULL, which is every form that predates the
+	 * column and every form whose box is empty) follows Settings, including
+	 * when that changes.
+	 *
+	 * @param object|null $form The form record, or null where no form is known.
+	 */
+	public static function submit_label( ?object $form ): string {
+		$label = trim( (string) ( $form->submit_label ?? '' ) );
+
+		return '' !== $label ? $label : Settings::get_submit_label();
 	}
 
 	/**
@@ -1141,6 +1163,31 @@ class Form {
 			$output['font_size'] = $settings['font_size'];
 		}
 
+		// Corner style, shadow, width and layout. Each is one slug from a list
+		// Styles owns, kept out of this method so a choice added there needs no
+		// change here. Absence is preserved the same way the flags above are:
+		// a payload that never mentions one means "no opinion", which the
+		// renderers already read as the default.
+		foreach ( array_keys( Styles::registries() ) as $setting ) {
+			if ( ! array_key_exists( $setting, $settings ) ) {
+				continue;
+			}
+			if ( in_array( $settings[ $setting ], Styles::allowed( $setting ), true ) ) {
+				$output[ $setting ] = $settings[ $setting ];
+			}
+		}
+
+		// A class for a theme's own stylesheet to hang off. The one place here
+		// that takes free text, which is why it goes through
+		// sanitize_html_class() per word and silently drops anything that
+		// survives as empty - the value lands in a class attribute.
+		if ( isset( $settings['css_class'] ) && is_string( $settings['css_class'] ) ) {
+			$classes = array_filter( array_map( 'sanitize_html_class', preg_split( '/\s+/', trim( $settings['css_class'] ) ) ?: [] ) );
+			if ( $classes ) {
+				$output['css_class'] = implode( ' ', array_unique( $classes ) );
+			}
+		}
+
 		return $output;
 	}
 
@@ -1221,6 +1268,28 @@ class Form {
 				}
 			}
 
+			if ( 'slider' === $type ) {
+				$min = $field['min_value'] ?? '';
+				$max = $field['max_value'] ?? '';
+
+				$clean['min_value'] = ( '' !== $min && is_numeric( $min ) ) ? (float) $min : 0.0;
+				$clean['max_value'] = ( '' !== $max && is_numeric( $max ) ) ? (float) $max : 100.0;
+
+				// A track whose ends are the same point cannot be moved along,
+				// and one that runs backwards is a range nobody can express.
+				if ( $clean['max_value'] <= $clean['min_value'] ) {
+					$clean['max_value'] = $clean['min_value'] + 1;
+				}
+
+				$step                 = $field['slider_step'] ?? '';
+				$clean['slider_step'] = ( '' !== $step && is_numeric( $step ) && (float) $step > 0 )
+					? min( (float) $step, $clean['max_value'] - $clean['min_value'] )
+					: 1.0;
+
+				$clean['slider_min_label'] = sanitize_text_field( (string) ( $field['slider_min_label'] ?? '' ) );
+				$clean['slider_max_label'] = sanitize_text_field( (string) ( $field['slider_max_label'] ?? '' ) );
+			}
+
 			if ( 'number' === $type ) {
 				$min = $field['min_value'] ?? '';
 				$max = $field['max_value'] ?? '';
@@ -1241,11 +1310,24 @@ class Form {
 				if ( $clean['rating_max'] <= $clean['rating_min'] ) {
 					$clean['rating_max'] = $clean['rating_min'] + 1;
 				}
-				$clean['rating_style'] = in_array( $field['rating_style'] ?? '', [ 'numbers', 'stars' ], true ) ? $field['rating_style'] : 'numbers';
+				$clean['rating_style'] = in_array( $field['rating_style'] ?? '', [ 'numbers', 'stars', 'nps' ], true ) ? $field['rating_style'] : 'numbers';
+
+				// Net Promoter Score is a question with a fixed shape: nought
+				// to ten, or the score computed from it is not an NPS at all.
+				// The range is settled here rather than left to the builder,
+				// so a question marked NPS cannot be stored saying otherwise.
+				if ( 'nps' === $clean['rating_style'] ) {
+					$clean['rating_min'] = 0.0;
+					$clean['rating_max'] = 10.0;
+				}
 			}
 
 			if ( 'date_range' === $type ) {
 				$clean['date_range_both_required'] = ! isset( $field['date_range_both_required'] ) || ! empty( $field['date_range_both_required'] );
+			}
+
+			if ( Matrix::is_matrix( $type ) ) {
+				$clean = Matrix::sanitize_field( $clean, $field, $type );
 			}
 
 			$clean = Quiz::sanitize_field( $clean, $field, $type );
@@ -1327,7 +1409,7 @@ class Form {
 	}
 
 	public static function allowed_field_types(): array {
-		$types = [ 'text', 'email', 'phone', 'dropdown', 'radio', 'number', 'checkbox', 'consent', 'date', 'date_range', 'rating', 'textarea', 'text_block', 'image_block', 'section' ];
+		$types = [ 'text', 'email', 'phone', 'dropdown', 'radio', 'number', 'checkbox', 'consent', 'date', 'date_range', 'rating', 'likert', 'grid', 'checkbox_grid', 'ranking', 'allocation', 'slider', 'textarea', 'text_block', 'image_block', 'section' ];
 
 		/**
 		 * Filters the list of field types available in the form builder.

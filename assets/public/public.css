@@ -9,7 +9,18 @@
   --lf-text-secondary: #605e5c;
   --lf-muted: #a19f9d;
   --lf-radius: 8px;
+  /* The corner on the smaller things - inputs, buttons, the event band, a
+     message. Separate from the card's own radius because the two do not move
+     together: a card wants more curve than a 40px-high input does. Both are
+     set by the Design tab's corner style. */
+  --lf-radius-control: 4px;
   --lf-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  /* How wide the form itself is allowed to get, whatever it is sitting in. */
+  --lf-width: 640px;
+  /* The ring a focused control draws. A tint of the primary, so it follows
+     the form's own color instead of the one this plugin happens to ship. */
+  --lf-focus-ring: rgba(98, 100, 167, 0.2);
+  --lf-focus-ring-strong: rgba(98, 100, 167, 0.4);
   --lf-font: inherit;
 }
 
@@ -89,7 +100,7 @@
 
 .localform-form {
   width: 100%;
-  max-width: 640px;
+  max-width: var(--lf-width);
   margin: 0 auto 16px;
   background: var(--lf-surface);
   border-radius: var(--lf-radius);
@@ -97,6 +108,28 @@
   position: relative;
   overflow: hidden;
   color: var(--lf-text);
+}
+
+/* Plain layout: the form without a card of its own.
+   For an embed, where the page around it usually has one already and two
+   nested panels read as a mistake. The card's own spacing inside stays - what
+   goes is the panel it was drawn on, and the wrapper's page background and
+   outer padding with it, so the form sits directly on whatever is behind it. */
+.localform-wrapper.localform-layout-plain {
+  background-color: transparent;
+  padding: 0;
+}
+
+.localform-page:not(.localform-fullscreen)
+  .localform-wrapper.localform-layout-plain {
+  padding: 0;
+}
+
+.localform-wrapper.localform-layout-plain .localform-form,
+.localform-wrapper.localform-layout-plain .localform-closed-notice {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
 }
 
 /* Title header inside the form card, below the accent bar. */
@@ -152,7 +185,7 @@
   margin-bottom: 1.5rem;
   padding: 10px 14px;
   border: 1px solid var(--lf-border);
-  border-radius: 5px;
+  border-radius: var(--lf-radius-control);
   background: rgba(0, 0, 0, 0.02);
   font-size: 0.875rem;
   line-height: 1.4;
@@ -309,7 +342,7 @@
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 6px;
+  border-radius: var(--lf-radius-control);
   object-fit: cover;
 }
 
@@ -331,7 +364,7 @@
   font-size: 1rem;
   line-height: 1.5;
   border: 1px solid var(--lf-border);
-  border-radius: 4px;
+  border-radius: var(--lf-radius-control);
   background: #fff;
   color: var(--lf-text);
   box-sizing: border-box;
@@ -346,7 +379,7 @@
 .localform-wrapper:not(.localform-use-theme) select:focus {
   outline: none;
   border-color: var(--lf-primary);
-  box-shadow: 0 0 0 3px rgba(98, 100, 167, 0.2);
+  box-shadow: 0 0 0 3px var(--lf-focus-ring);
 }
 
 /* Theme mode: inherit theme inputs, only add subtle borders/spacing */
@@ -430,6 +463,10 @@
   width: auto;
 }
 
+.localform-rating-value {
+  font-size: 1rem;
+}
+
 .localform-rating--stars .localform-rating-value {
   font-size: 1.25rem;
   letter-spacing: 0.05em;
@@ -509,7 +546,7 @@
   color: #fff;
   background: var(--lf-primary);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--lf-radius-control);
   cursor: pointer;
   transition: background 0.15s ease;
 }
@@ -520,7 +557,7 @@
 
 .localform-wrapper:not(.localform-use-theme) .localform-btn-next:focus {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(98, 100, 167, 0.4);
+  box-shadow: 0 0 0 3px var(--lf-focus-ring-strong);
 }
 
 .localform-wrapper:not(.localform-use-theme) .localform-btn-back {
@@ -529,7 +566,7 @@
   color: var(--lf-text-secondary);
   background: transparent;
   border: 1px solid var(--lf-border);
-  border-radius: 4px;
+  border-radius: var(--lf-radius-control);
   cursor: pointer;
   transition:
     background 0.15s ease,
@@ -552,7 +589,7 @@
   color: #fff;
   background: var(--lf-primary);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--lf-radius-control);
   cursor: pointer;
   transition:
     background 0.15s ease,
@@ -565,7 +602,7 @@
 
 .localform-wrapper:not(.localform-use-theme) .localform-submit:focus {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(98, 100, 167, 0.4);
+  box-shadow: 0 0 0 3px var(--lf-focus-ring-strong);
 }
 
 .localform-wrapper:not(.localform-use-theme) .localform-submit:disabled {
@@ -581,7 +618,7 @@
 .localform-messages {
   margin-top: 1rem;
   padding: 1rem;
-  border-radius: 4px;
+  border-radius: var(--lf-radius-control);
   font-weight: 500;
   display: none;
 }
@@ -664,7 +701,7 @@
 /* Shown instead of the form when registration is closed, full, or not yet open. */
 .localform-closed-notice {
   width: 100%;
-  max-width: 640px;
+  max-width: var(--lf-width);
   margin: 0 auto 16px;
   padding: 2rem;
   background: var(--lf-surface);
@@ -694,11 +731,11 @@
    manage forms - so "it works for me" is never mistaken for "it works". */
 .localform-preview-notice {
   width: 100%;
-  max-width: 640px;
+  max-width: var(--lf-width);
   margin: 0 auto 12px;
   padding: 0.75rem 1rem;
   border-left: 4px solid #d98300;
-  border-radius: 4px;
+  border-radius: var(--lf-radius-control);
   background: #fff6e5;
   color: #4a3200;
   font-size: 0.875rem;
@@ -710,7 +747,9 @@
   margin: 1.25rem 0 0;
 }
 
-.localform-wrapper:not(.localform-use-theme) .localform-login-action .localform-button {
+.localform-wrapper:not(.localform-use-theme)
+  .localform-login-action
+  .localform-button {
   display: inline-block;
   min-width: 140px;
   padding: 0.75rem 1.75rem;
@@ -718,24 +757,28 @@
   font-weight: 600;
   color: #fff;
   background: var(--lf-primary);
-  border-radius: 4px;
+  border-radius: var(--lf-radius-control);
   text-decoration: none;
   transition: background 0.15s ease;
 }
 
-.localform-wrapper:not(.localform-use-theme) .localform-login-action .localform-button:hover {
+.localform-wrapper:not(.localform-use-theme)
+  .localform-login-action
+  .localform-button:hover {
   background: var(--lf-primary-dark);
   color: #fff;
 }
 
-.localform-wrapper:not(.localform-use-theme) .localform-login-action .localform-button:focus {
+.localform-wrapper:not(.localform-use-theme)
+  .localform-login-action
+  .localform-button:focus {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(98, 100, 167, 0.4);
+  box-shadow: 0 0 0 3px var(--lf-focus-ring-strong);
 }
 
 .localform-footer {
   width: 100%;
-  max-width: 640px;
+  max-width: var(--lf-width);
   margin: 0 auto;
   padding: 12px 0 4px;
   text-align: center;
@@ -761,7 +804,7 @@
  */
 .localform-credit {
   width: 100%;
-  max-width: 640px;
+  max-width: var(--lf-width);
   margin: 0 auto;
   padding: 4px 0 0;
   text-align: center;
@@ -961,4 +1004,168 @@
    until then, which is the ordinary case on every page. */
 .localform-captcha-slot:not(:empty) {
   margin: 16px 0;
+}
+
+/*
+ * Likert grid.
+ *
+ * Two layouts, one markup. Wide enough and it is a table: the scale is written
+ * once across the top and each statement is a row under it. Narrow and the
+ * header row is hidden and every row becomes its own block with the point
+ * labels beside their buttons - a five-column table on a phone is a table
+ * nobody can read. The hidden header still names each button to a screen
+ * reader, because `aria-labelledby` reads the element it points at whether or
+ * not that element is displayed.
+ */
+.localform-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  /* On the same scale as a choice question's options, which is what the
+     statements and their answers are - not the theme's base size, which on a
+     theme that sets a large one left the grid shouting over its own question. */
+  font-size: 1rem;
+}
+
+.localform-matrix th,
+.localform-matrix td {
+  padding: 0.5rem;
+  vertical-align: middle;
+}
+
+.localform-matrix-head {
+  font-weight: 500;
+  font-size: 0.875rem;
+  text-align: center;
+  line-height: 1.3;
+  opacity: 0.85;
+}
+
+.localform-matrix-statement {
+  font-weight: 400;
+  padding-left: 0;
+  width: 40%;
+}
+
+.localform-matrix tbody tr + tr {
+  border-top: 1px solid var(--lf-border);
+}
+
+.localform-matrix-cell {
+  text-align: center;
+}
+
+.localform-matrix-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+.localform-matrix-answer {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .localform-matrix,
+  .localform-matrix tbody,
+  .localform-matrix tr,
+  .localform-matrix td,
+  .localform-matrix th {
+    display: block;
+  }
+
+  .localform-matrix thead {
+    display: none;
+  }
+
+  .localform-matrix-statement {
+    width: auto;
+    font-weight: 600;
+    padding: 0.75rem 0 0.25rem;
+  }
+
+  .localform-matrix-cell {
+    text-align: left;
+    padding: 0.25rem 0 0.25rem 0.5rem;
+  }
+
+  .localform-matrix-answer {
+    display: inline;
+    font-size: 0.9375rem;
+  }
+}
+
+/* An NPS scale says which end is which under the row of numbers. */
+.localform-rating-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+  opacity: 0.7;
+}
+
+/* Slider: the track, with the value it is on beside it. */
+.localform-slider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.localform-slider-input {
+  flex: 1 1 auto;
+  accent-color: var(--lf-primary);
+}
+
+.localform-slider-value {
+  flex: 0 0 auto;
+  min-width: 3ch;
+  font-size: 1rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--lf-primary);
+}
+
+/* Constant sum: a number beside each item, and a running total underneath. */
+.localform-allocation .localform-matrix-statement {
+  width: auto;
+}
+
+.localform-allocation-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.localform-allocation-input {
+  width: 8ch;
+  text-align: right;
+}
+
+.localform-allocation-unit {
+  opacity: 0.7;
+  font-size: 0.875rem;
+}
+
+.localform-allocation-total {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.localform-allocation-total.is-complete {
+  opacity: 1;
+  color: var(--lf-primary);
+  font-weight: 600;
+}
+
+.localform-allocation-total.is-over {
+  opacity: 1;
+  font-weight: 600;
 }

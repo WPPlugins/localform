@@ -426,7 +426,7 @@ class Submission_Handler {
 			 * @param object $form       The form record.
 			 */
 			if ( ! apply_filters( 'localform_field_is_applicable', true, $field, $raw_data, $form ) ) {
-				$data[ $name ] = 'checkbox' === $field['type'] ? [] : '';
+				$data[ $name ] = in_array( $field['type'], [ 'checkbox', 'likert', 'grid', 'checkbox_grid', 'ranking', 'allocation' ], true ) ? [] : '';
 				continue;
 			}
 
@@ -454,7 +454,7 @@ class Submission_Handler {
 			}
 
 			if ( $is_empty ) {
-				$data[ $name ] = 'checkbox' === $field['type'] ? [] : '';
+				$data[ $name ] = in_array( $field['type'], [ 'checkbox', 'likert', 'grid', 'checkbox_grid', 'ranking', 'allocation' ], true ) ? [] : '';
 				continue;
 			}
 
@@ -489,6 +489,17 @@ class Submission_Handler {
 					$value = sanitize_email( $value );
 					if ( ! is_email( $value ) ) {
 						$errors[ $name ] = __( 'Please enter a valid email address.', 'localform' );
+					}
+					break;
+
+				case 'slider':
+					// The same rules as a number, against the track's own ends
+					// rather than an optional pair - a slider always has both.
+					$value = is_numeric( $value ) ? (float) $value : $value;
+					if ( ! is_numeric( $value ) ) {
+						$errors[ $name ] = __( 'Please choose a value.', 'localform' );
+					} elseif ( $value < (float) ( $field['min_value'] ?? 0 ) || $value > (float) ( $field['max_value'] ?? 100 ) ) {
+						$errors[ $name ] = __( 'Please choose a value on the slider.', 'localform' );
 					}
 					break;
 
@@ -553,6 +564,19 @@ class Submission_Handler {
 					} elseif ( $value < $rating_min || $value > $rating_max ) {
 						$errors[ $name ] = __( 'Please select a valid rating.', 'localform' );
 					}
+					break;
+
+				case 'likert':
+				case 'grid':
+				case 'checkbox_grid':
+				case 'ranking':
+				case 'allocation':
+					$matrix = Matrix::validate_value( $value, $field );
+					if ( null !== $matrix['error'] ) {
+						$errors[ $name ] = $matrix['error'];
+						break;
+					}
+					$value = $matrix['value'];
 					break;
 
 				case 'date_range':

@@ -104,7 +104,9 @@ class Export {
 		}
 
 		foreach ( self::data_fields( $form ) as $field ) {
-			$headers[] = $field['label'];
+			foreach ( self::field_columns( $field ) as $column ) {
+				$headers[] = $column['label'];
+			}
 		}
 
 		/**
@@ -147,11 +149,14 @@ class Export {
 		}
 
 		foreach ( $data_fields as $field ) {
-			$value   = $submission->data[ $field['name'] ] ?? '';
-			$display = self::format_field_value( $value, $field, $submission );
-			// Export cells are plain text - undo the HTML-escaping/markup
-			// format_field_value() applies for the (HTML) submissions table.
-			$row[] = html_entity_decode( wp_strip_all_tags( $display ), ENT_QUOTES );
+			$value = $submission->data[ $field['name'] ] ?? '';
+
+			foreach ( self::field_columns( $field ) as $column ) {
+				$display = self::column_value( $value, $column, $field, $submission );
+				// Export cells are plain text - undo the HTML-escaping/markup
+				// format_field_value() applies for the (HTML) submissions table.
+				$row[] = html_entity_decode( wp_strip_all_tags( $display ), ENT_QUOTES );
+			}
 		}
 
 		/**
@@ -183,6 +188,90 @@ class Export {
 	}
 
 	/**
+	 * The columns one question contributes to an export.
+	 *
+	 * Almost every question is one column, so that is the default. A question
+	 * that holds several answers at once - a Likert grid asks the same thing
+	 * about several statements - spreads across one column per answer instead,
+	 * because a single cell reading "4; 2; 5" is not something anybody can
+	 * sort, filter or average, and one variable per column is the shape every
+	 * spreadsheet and stats package expects.
+	 *
+	 * headers() and row() both walk this, so the two cannot drift out of
+	 * alignment: a column added here appears in the header row and in every
+	 * data row, or in neither.
+	 *
+	 * @since 2.9.0
+	 *
+	 * @param array $field Sanitized field definition.
+	 * @return list<array{key:string,label:string,row?:string}>
+	 */
+	public static function field_columns( array $field ): array {
+		$columns = Matrix::is_matrix( (string) ( $field['type'] ?? '' ) )
+			? Matrix::export_columns( $field )
+			: [
+				[
+					'key'   => (string) ( $field['name'] ?? '' ),
+					'label' => (string) ( $field['label'] ?? ( $field['name'] ?? '' ) ),
+				],
+			];
+
+		/**
+		 * Filters the export columns one field contributes.
+		 *
+		 * Each column is `['key' => string, 'label' => string]`, plus whatever
+		 * else the field type needs to fill it in. An add-on returning more
+		 * than one column must also handle `localform_export_column_value`,
+		 * or its extra columns come out empty.
+		 *
+		 * @since 2.9.0
+		 *
+		 * @param array $columns Column definitions.
+		 * @param array $field   Sanitized field definition.
+		 */
+		return (array) apply_filters( 'localform_export_field_columns', $columns, $field );
+	}
+
+	/**
+	 * One cell: what this field's stored value reads as in one of its columns.
+	 *
+	 * A single-column field is just its formatted value, so nothing changes
+	 * for any type that was here before the seam existed.
+	 *
+	 * @param mixed  $value      Raw stored value for the whole field.
+	 * @param array  $column     Column definition from field_columns().
+	 * @param array  $field      Sanitized field definition.
+	 * @param object $submission The submission record (data already decoded).
+	 * @return string HTML-safe string, as format_field_value() returns.
+	 */
+	public static function column_value( $value, array $column, array $field, object $submission ): string {
+		$display = null;
+
+		if ( Matrix::is_matrix( (string) ( $field['type'] ?? '' ) ) && isset( $column['row'] ) ) {
+			$display = esc_html( Matrix::answer_label( $value, (string) $column['row'], $field ) );
+		}
+
+		/**
+		 * Filters one export cell of a multi-column field.
+		 *
+		 * Return a string to fill the cell; null falls through to the whole
+		 * field's formatted value. See format_field_value() for the escaping
+		 * contract - an export strips markup back to plain text either way.
+		 *
+		 * @since 2.9.0
+		 *
+		 * @param string|null $display    Cell text, or null for the default.
+		 * @param mixed       $value      Raw stored value for the whole field.
+		 * @param array       $column     Column definition from field_columns().
+		 * @param array       $field      Sanitized field definition.
+		 * @param object      $submission The submission record.
+		 */
+		$display = apply_filters( 'localform_export_column_value', $display, $value, $column, $field, $submission );
+
+		return is_string( $display ) ? $display : self::format_field_value( $value, $field, $submission );
+	}
+
+	/**
 	 * Formats a submitted value for display in the submissions table and in
 	 * exports. Default output is the value's plain text, HTML-escaped - safe
 	 * to echo directly. An add-on may return safe HTML instead (e.g. a
@@ -196,7 +285,12 @@ class Export {
 	 * @return string HTML-safe string (plain text, or simple markup).
 	 */
 	public static function format_field_value( $value, array $field, object $submission ): string {
-		$display = esc_html( is_array( $value ) ? implode( ', ', $value ) : (string) $value );
+		// A matrix names its statements: the answers alone ("4, 2, 5") are
+		// unreadable away from the question, which is all the generic array
+		// fallback below could produce.
+		$display = Matrix::is_matrix( (string) ( $field['type'] ?? '' ) )
+			? esc_html( Matrix::format_value( $value, $field ) )
+			: esc_html( is_array( $value ) ? implode( ', ', $value ) : (string) $value );
 
 		/**
 		 * Filters a submitted value formatted for display. See
@@ -449,6 +543,20 @@ class Export {
 				}
 				break;
 
+			case 'nps':
+				// The score is the headline; the spread of answers behind it is
+				// worth the same rows a rating gets, so both are written out.
+				if ( isset( $field['score'] ) ) {
+					$rows[] = [ $label, __( 'Net Promoter Score', 'localform' ), (int) $field['score'], '' ];
+					$rows[] = [ $label, __( 'Promoters (9-10)', 'localform' ), (int) $field['promoters'], $share( (int) $field['promoters'] ) ];
+					$rows[] = [ $label, __( 'Passives (7-8)', 'localform' ), (int) $field['passives'], $share( (int) $field['passives'] ) ];
+					$rows[] = [ $label, __( 'Detractors (0-6)', 'localform' ), (int) $field['detractors'], $share( (int) $field['detractors'] ) ];
+				}
+				foreach ( (array) ( $field['counts'] ?? [] ) as $score => $count ) {
+					$rows[] = [ $label, (string) $score, (int) $count, $share( (int) $count ) ];
+				}
+				break;
+
 			case 'rating':
 				if ( isset( $field['avg'] ) ) {
 					$rows[] = [ $label, __( 'Average rating', 'localform' ), round( (float) $field['avg'], 2 ), '' ];
@@ -461,6 +569,36 @@ class Export {
 			case 'date':
 				foreach ( (array) ( $field['counts'] ?? [] ) as $day => $count ) {
 					$rows[] = [ $label, (string) $day, (int) $count, $share( (int) $count ) ];
+				}
+				break;
+
+			case 'matrix':
+				// Counts come back in the same order as the column labels, for
+				// every matrix type, so the two are zipped by position rather
+				// than by key - a Likert counts by point number and a grid by
+				// the option's own wording.
+				$labels = array_values( (array) ( $field['labels'] ?? [] ) );
+
+				foreach ( (array) ( $field['rows'] ?? [] ) as $statement ) {
+					$heading  = $label . ' - ' . (string) ( $statement['label'] ?? '' );
+					$answered = (int) ( $statement['answered'] ?? 0 );
+					// Shares are of the people who answered *this statement*,
+					// not the question: a grid where half the statements were
+					// skipped would otherwise report percentages that do not
+					// add up to anything.
+					$row_share = static fn( int $count ): string => $answered > 0 ? round( 100 * $count / $answered ) . '%' : '';
+
+					if ( isset( $statement['avg'] ) ) {
+						$rows[] = [ $heading, __( 'Average', 'localform' ), round( (float) $statement['avg'], 2 ), '' ];
+					}
+
+					foreach ( array_values( (array) ( $statement['counts'] ?? [] ) ) as $index => $count ) {
+						$rows[] = [ $heading, (string) ( $labels[ $index ] ?? $index + 1 ), (int) $count, $row_share( (int) $count ) ];
+					}
+
+					if ( ! empty( $statement['na'] ) ) {
+						$rows[] = [ $heading, __( 'N/A', 'localform' ), (int) $statement['na'], $row_share( (int) $statement['na'] ) ];
+					}
 				}
 				break;
 

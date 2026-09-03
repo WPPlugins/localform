@@ -24,6 +24,12 @@
       date: "calendar-alt",
       date_range: "calendar",
       rating: "star-filled",
+      likert: "editor-table",
+      grid: "grid-view",
+      checkbox_grid: "grid-view",
+      ranking: "sort",
+      allocation: "chart-pie",
+      slider: "leftright",
       textarea: "editor-paragraph",
       text_block: "align-left",
       image_block: "format-image",
@@ -31,7 +37,32 @@
     };
 
     function typeHasOptions(type) {
-      return type === "dropdown" || type === "checkbox" || type === "radio";
+      return (
+        type === "dropdown" ||
+        type === "checkbox" ||
+        type === "radio" ||
+        // A grid's columns are its options, edited in the same list.
+        typeHasMatrixColumns(type)
+      );
+    }
+
+    // Every field type built on a matrix: statements down the side, one shared
+    // set of answers across the top.
+    function typeIsMatrix(type) {
+      return (
+        type === "likert" ||
+        type === "grid" ||
+        type === "checkbox_grid" ||
+        // A ranking's columns are the places, a constant sum's answers are
+        // typed in - neither is edited, but both are lists of statements.
+        type === "ranking" ||
+        type === "allocation"
+      );
+    }
+
+    // Matrix types whose columns are not edited by hand.
+    function typeHasMatrixColumns(type) {
+      return type === "grid" || type === "checkbox_grid";
     }
 
     function typeIcon(type) {
@@ -133,13 +164,11 @@
     // Option indices are positional, so any add, remove or reorder has to
     // renumber the whole list or the answer key drifts onto the wrong option.
     function renumberOptions($options) {
-      $options
-        .find(".localform-option-row")
-        .each(function (index) {
-          $(this)
-            .find('.localform-option-correct input[type="checkbox"]')
-            .val(String(index));
-        });
+      $options.find(".localform-option-row").each(function (index) {
+        $(this)
+          .find('.localform-option-correct input[type="checkbox"]')
+          .val(String(index));
+      });
     }
 
     function typeIsGradable(type) {
@@ -297,7 +326,9 @@
 
     function renderRatingField(fieldId, min, max, style) {
       return (
-        '<div class="localform-field-row localform-field-row--rating">' +
+        '<div class="localform-field-row localform-field-row--rating' +
+        (style === "nps" ? " is-nps" : "") +
+        '">' +
         "<label>" +
         escapeHtml(localform_admin.strings.rating_scale || "Rating scale") +
         "</label>" +
@@ -329,7 +360,269 @@
         ">" +
         escapeHtml(localform_admin.strings.rating_style_stars || "Stars") +
         "</option>" +
+        '<option value="nps"' +
+        (style === "nps" ? " selected" : "") +
+        ">" +
+        escapeHtml(
+          localform_admin.strings.rating_style_nps || "Net Promoter Score",
+        ) +
+        "</option>" +
         "</select>" +
+        // Filled in by bindRating(): the scale as it will be answered.
+        '<div class="localform-rating-preview" aria-hidden="true"></div>' +
+        "</div>"
+      );
+    }
+
+    // One statement of a Likert grid. The hidden id travels with the wording:
+    // answers are stored against it, so a statement can be reworded without
+    // the answers already collected losing track of which one they belong to.
+    // A row added here posts an empty id and is given one when the form saves.
+    //
+    // The answer cells beside it are not here: they are drawn by
+    // decorateMatrix(), because how many there are follows from the scale.
+    function renderMatrixRow(fieldId, id, label, type) {
+      var listsItems = type === "ranking" || type === "allocation";
+
+      return (
+        '<div class="localform-option-row localform-matrix-row">' +
+        '<input type="hidden" name="fields[' +
+        fieldId +
+        '][matrix_rows][id][]" value="' +
+        escapeHtml(id || "") +
+        '">' +
+        '<input type="text" name="fields[' +
+        fieldId +
+        '][matrix_rows][label][]" value="' +
+        escapeHtml(label || "") +
+        '" placeholder="' +
+        escapeHtml(
+          listsItems
+            ? localform_admin.strings.matrix_item || "Item"
+            : localform_admin.strings.likert_statement || "Statement",
+        ) +
+        '">' +
+        '<button type="button" class="localform-remove-matrix-row"><span class="dashicons dashicons-no-alt"></span></button>' +
+        "</div>"
+      );
+    }
+
+    // Mirrors Admin::render_admin_field_matrix(). Only the inputs are built
+    // here; decorateMatrix() draws the grid around them.
+    function renderMatrixField(fieldId, type) {
+      // A ranking puts items in order and a constant sum shares a total out
+      // between them; "statement" is the wrong word for either.
+      var listsItems = type === "ranking" || type === "allocation";
+      var scales = localform_admin.strings.likert_scales || {};
+      var widths = localform_admin.strings.likert_widths || [3, 4, 5, 7];
+      var scaleOptions = "";
+      var widthOptions = "";
+      var rows = "";
+      var i;
+
+      Object.keys(scales).forEach(function (slug) {
+        scaleOptions +=
+          '<option value="' +
+          escapeHtml(slug) +
+          '">' +
+          escapeHtml(scales[slug]) +
+          "</option>";
+      });
+      scaleOptions +=
+        '<option value="custom">' +
+        escapeHtml(localform_admin.strings.likert_custom || "Custom") +
+        "</option>";
+
+      widths.forEach(function (width) {
+        widthOptions +=
+          '<option value="' +
+          escapeHtml(String(width)) +
+          '"' +
+          (Number(width) === 5 ? " selected" : "") +
+          ">" +
+          escapeHtml(
+            (localform_admin.strings.likert_points || "%d points").replace(
+              "%d",
+              String(width),
+            ),
+          ) +
+          "</option>";
+      });
+
+      // Three empty statements to type into, rather than an empty list and a
+      // button to press first.
+      for (i = 0; i < 3; i++) {
+        rows += renderMatrixRow(fieldId, "", "", type);
+      }
+
+      // A Likert is answered on a scale, so it carries the scale controls; a
+      // grid's columns are its options, edited in the options list above.
+      var scale =
+        type !== "likert"
+          ? ""
+          : '<div class="localform-field-row localform-field-row--likert-scale">' +
+            "<label>" +
+            escapeHtml(localform_admin.strings.likert_scale || "Scale") +
+            "</label>" +
+            '<select name="fields[' +
+            fieldId +
+            '][likert_scale]" class="localform-likert-scale-select">' +
+            scaleOptions +
+            "</select>" +
+            '<select name="fields[' +
+            fieldId +
+            '][likert_points]" class="localform-likert-points-select" aria-label="' +
+            escapeHtml(
+              localform_admin.strings.likert_points_label ||
+                "Points on the scale",
+            ) +
+            '">' +
+            widthOptions +
+            "</select>" +
+            "</div>";
+
+      // Where a custom scale's labels live while a preset is selected, so that
+      // picking a preset does not throw away a scale that was typed out.
+      var custom =
+        type !== "likert"
+          ? ""
+          : '<div class="localform-likert-custom-store" hidden></div>' +
+            '<label class="localform-required-toggle">' +
+            '<input type="checkbox" class="localform-switch-input localform-likert-na-input" name="fields[' +
+            fieldId +
+            '][likert_na]" value="1"> <span>' +
+            escapeHtml(
+              localform_admin.strings.likert_na ||
+                'Offer a "Not applicable" column',
+            ) +
+            "</span></label>";
+
+      return (
+        '<div class="localform-field-matrix" data-matrix-type="' +
+        escapeHtml(type) +
+        '">' +
+        "<label>" +
+        escapeHtml(
+          listsItems
+            ? localform_admin.strings.matrix_items || "Items"
+            : localform_admin.strings.likert_statements || "Statements",
+        ) +
+        "</label>" +
+        scale +
+        '<div class="localform-matrix-grid">' +
+        '<div class="localform-matrix-head"></div>' +
+        '<div class="localform-matrix-rows">' +
+        rows +
+        "</div>" +
+        "</div>" +
+        '<button type="button" class="button localform-add-matrix-row">' +
+        escapeHtml(
+          listsItems
+            ? localform_admin.strings.matrix_add_item || "Add item"
+            : localform_admin.strings.likert_add_statement || "Add statement",
+        ) +
+        "</button>" +
+        // Shown while the question has nothing to answer: the form leaves such
+        // a question off, and finding that out from the published form is no
+        // way to find it out.
+        '<p class="localform-matrix-empty-note">' +
+        escapeHtml(
+          listsItems
+            ? localform_admin.strings.matrix_no_items ||
+                "Add an item, or this question is left off the form."
+            : localform_admin.strings.matrix_no_statements ||
+                "Add a statement, or this question is left off the form.",
+        ) +
+        "</p>" +
+        custom +
+        '<label class="localform-required-toggle">' +
+        // Defaults to on, so the box posts a 0 when it is unticked: an
+        // unticked checkbox posts nothing, and a field definition that does
+        // not mention the key means "use the default", which is on.
+        '<input type="hidden" name="fields[' +
+        fieldId +
+        '][matrix_require_all]" value="0">' +
+        '<input type="checkbox" class="localform-switch-input" name="fields[' +
+        fieldId +
+        '][matrix_require_all]" value="1" checked> <span>' +
+        escapeHtml(
+          listsItems
+            ? localform_admin.strings.matrix_require_all_items ||
+                "Require an answer to every item"
+            : localform_admin.strings.matrix_require_all ||
+                "Require an answer to every statement",
+        ) +
+        "</span></label>" +
+        "</div>"
+      );
+    }
+
+    function renderAllocationField(fieldId) {
+      return (
+        '<div class="localform-field-row localform-field-row--allocation">' +
+        "<label>" +
+        escapeHtml(
+          localform_admin.strings.allocation_total || "Total to share out",
+        ) +
+        "</label>" +
+        '<input type="number" class="localform-allocation-total" name="fields[' +
+        fieldId +
+        '][allocation_total]" value="100" min="1" step="1">' +
+        '<input type="text" class="localform-allocation-unit" name="fields[' +
+        fieldId +
+        '][allocation_unit]" value="" placeholder="' +
+        escapeHtml(
+          localform_admin.strings.allocation_unit || "Unit (optional)",
+        ) +
+        '">' +
+        "</div>"
+      );
+    }
+
+    function renderSliderField(fieldId) {
+      var step = escapeHtml(localform_admin.strings.slider_step || "Step");
+
+      return (
+        '<div class="localform-field-row localform-field-row--slider">' +
+        "<label>" +
+        escapeHtml(localform_admin.strings.slider || "Slider") +
+        "</label>" +
+        '<div class="localform-range-inputs">' +
+        '<input type="number" name="fields[' +
+        fieldId +
+        '][min_value]" value="0" step="any">' +
+        '<span class="localform-range-sep">–</span>' +
+        '<input type="number" name="fields[' +
+        fieldId +
+        '][max_value]" value="100" step="any">' +
+        '<input type="number" name="fields[' +
+        fieldId +
+        '][slider_step]" value="1" min="0" step="any" aria-label="' +
+        step +
+        '" placeholder="' +
+        step +
+        '">' +
+        "</div>" +
+        '<div class="localform-range-inputs">' +
+        '<input type="text" name="fields[' +
+        fieldId +
+        '][slider_min_label]" value="" placeholder="' +
+        escapeHtml(
+          localform_admin.strings.slider_min_label ||
+            "Label at the low end (optional)",
+        ) +
+        '">' +
+        '<input type="text" name="fields[' +
+        fieldId +
+        '][slider_max_label]" value="" placeholder="' +
+        escapeHtml(
+          localform_admin.strings.slider_max_label ||
+            "Label at the high end (optional)",
+        ) +
+        '">' +
+        "</div>" +
+        // Filled in by bindSlider(): the track as it will be dragged.
+        '<div class="localform-slider-preview" aria-hidden="true"></div>' +
         "</div>"
       );
     }
@@ -486,6 +779,9 @@
           (typeHasOptions(type) ? renderOptionsField(id, []) : "") +
           (type === "number" ? renderRangeField(id) : "") +
           (type === "rating" ? renderRatingField(id, 1, 5, "numbers") : "") +
+          (typeIsMatrix(type) ? renderMatrixField(id, type) : "") +
+          (type === "allocation" ? renderAllocationField(id) : "") +
+          (type === "slider" ? renderSliderField(id) : "") +
           (type === "date_range" ? renderDateRangeField(id, true) : "") +
           (typeIsGradable(type) ? renderQuizField(id, type, [], 1, "") : "") +
           "</div>" +
@@ -561,7 +857,9 @@
           '">',
       );
       var $list = $(
-        '<div class="localform-type-list" role="listbox" id="' + listId + '"></div>',
+        '<div class="localform-type-list" role="listbox" id="' +
+          listId +
+          '"></div>',
       );
       var $empty = $(
         '<p class="localform-type-empty" hidden>' +
@@ -878,12 +1176,18 @@
         var isNumber = newType === "number";
         var isRating = newType === "rating";
         var isDateRange = newType === "date_range";
+        var isMatrix = typeIsMatrix(newType);
         var $options = $body.find(".localform-field-options");
         var $content = $body.find(".localform-field-row--content");
         var $images = $body.find(".localform-field-row--images");
         var $range = $body.find(".localform-field-row--range");
         var $rating = $body.find(".localform-field-row--rating");
         var $daterange = $body.find(".localform-field-row--daterange");
+        var $allocation = $body.find(".localform-field-row--allocation");
+        var $slider = $body.find(".localform-field-row--slider");
+        var isAllocation = newType === "allocation";
+        var isSlider = newType === "slider";
+        var $matrix = $body.find(".localform-field-matrix");
         var $footer = $card.find(".localform-field-footer");
         var $maxlength = $footer.find(".localform-maxlength-control");
         var hasMaxLength = typeHasMaxLength(newType);
@@ -916,7 +1220,12 @@
               isConsent ? localform_admin.strings.consent_placeholder : "",
             ),
           );
-        } else if (!isTextBlock && !isSection && !isConsent && $content.length) {
+        } else if (
+          !isTextBlock &&
+          !isSection &&
+          !isConsent &&
+          $content.length
+        ) {
           $content.remove();
         }
 
@@ -935,6 +1244,7 @@
 
         if (isRating && !$rating.length) {
           $body.append(renderRatingField(fieldId, 1, 5, "numbers"));
+          bindRating($body.find(".localform-field-row--rating"));
         } else if (!isRating && $rating.length) {
           $rating.remove();
         }
@@ -943,6 +1253,45 @@
           $body.append(renderDateRangeField(fieldId, true));
         } else if (!isDateRange && $daterange.length) {
           $daterange.remove();
+        }
+
+        // A matrix is rebuilt rather than kept when the type changes: which
+        // controls belong to it differs between a Likert and a grid. The
+        // statements are carried across by hand so nothing typed is lost.
+        if (isMatrix && !$matrix.length) {
+          $body.append(renderMatrixField(fieldId, newType));
+          bindMatrix($body.find(".localform-field-matrix"));
+        } else if (isMatrix && $matrix.length) {
+          var kept = $matrix
+            .find('.localform-matrix-row input[type="text"]')
+            .map(function () {
+              return $(this).val();
+            })
+            .get();
+          $matrix.remove();
+          $body.append(renderMatrixField(fieldId, newType));
+          var $fresh = $body.find(".localform-field-matrix");
+          var $list = $fresh.find(".localform-matrix-rows").empty();
+          (kept.length ? kept : ["", "", ""]).forEach(function (label) {
+            $list.append(renderMatrixRow(fieldId, "", label, newType));
+          });
+          bindMatrix($fresh);
+        } else if (!isMatrix && $matrix.length) {
+          $matrix.remove();
+        }
+
+        if (isAllocation && !$allocation.length) {
+          $body.append(renderAllocationField(fieldId));
+          bindAllocation($body.find(".localform-field-row--allocation"));
+        } else if (!isAllocation && $allocation.length) {
+          $allocation.remove();
+        }
+
+        if (isSlider && !$slider.length) {
+          $body.append(renderSliderField(fieldId));
+          bindSlider($body.find(".localform-field-row--slider"));
+        } else if (!isSlider && $slider.length) {
+          $slider.remove();
         }
 
         if (hasMaxLength && !$maxlength.length) {
@@ -986,6 +1335,10 @@
 
       bindOptions($card.find(".localform-field-options"));
       bindImageBlock($card.find(".localform-field-row--images"));
+      bindMatrix($card.find(".localform-field-matrix"));
+      bindRating($card.find(".localform-field-row--rating"));
+      bindSlider($card.find(".localform-field-row--slider"));
+      bindAllocation($card.find(".localform-field-row--allocation"));
     }
 
     function bindImageBlock($imagesRow) {
@@ -994,7 +1347,9 @@
       }
 
       var $preview = $imagesRow.find(".localform-image-block-preview");
-      var fieldId = $imagesRow.closest(".localform-field-card").data("field-id");
+      var fieldId = $imagesRow
+        .closest(".localform-field-card")
+        .data("field-id");
 
       function bindRemove($item) {
         $item
@@ -1040,9 +1395,460 @@
         });
     }
 
+    // A Net Promoter question fixes its own range at nought to ten - that is
+    // what makes the score comparable with anybody else's - so the range
+    // inputs stand aside while it is selected rather than sitting there
+    // offering a setting that would be overruled on save.
+    function bindRating($rating) {
+      if (!$rating.length) {
+        return;
+      }
+
+      var $style = $rating.find('select[name$="[rating_style]"]');
+      var $preview = $rating.find(".localform-rating-preview");
+
+      function syncStyle() {
+        var style = $style.val();
+        var isNps = style === "nps";
+        $rating.toggleClass("is-nps", isNps);
+
+        // A Net Promoter question fixes its own range at nought to ten, so the
+        // preview shows the scale that will be asked, not the one the boxes
+        // beside it are set to.
+        var min = isNps
+          ? 0
+          : parseInt($rating.find('input[name$="[rating_min]"]').val(), 10);
+        var max = isNps
+          ? 10
+          : parseInt($rating.find('input[name$="[rating_max]"]').val(), 10);
+
+        $preview.html(renderRatingPreview(min, max, style));
+      }
+
+      $style.off("change").on("change", syncStyle);
+      $rating
+        .find('input[name$="[rating_min]"], input[name$="[rating_max]"]')
+        .off("input.localformRating")
+        .on("input.localformRating", syncStyle);
+      syncStyle();
+    }
+
+    // The track as it will be dragged, under the numbers that set it out.
+    function bindSlider($slider) {
+      if (!$slider.length) {
+        return;
+      }
+
+      var $preview = $slider.find(".localform-slider-preview");
+
+      function syncSlider() {
+        var min = parseFloat($slider.find('input[name$="[min_value]"]').val());
+        var max = parseFloat($slider.find('input[name$="[max_value]"]').val());
+        var low = $slider.find('input[name$="[slider_min_label]"]').val();
+        var high = $slider.find('input[name$="[slider_max_label]"]').val();
+
+        if (isNaN(min) || isNaN(max) || max <= min) {
+          $preview.empty();
+          return;
+        }
+
+        // The thumb sits where a slider opens: in the middle, which is also
+        // the value a visitor who never touches it submits.
+        $preview.html(
+          '<div class="localform-slider-track"><span class="localform-slider-thumb"></span></div>' +
+            '<div class="localform-slider-ends"><span>' +
+            escapeHtml(low || String(min)) +
+            "</span><span>" +
+            escapeHtml(high || String(max)) +
+            "</span></div>",
+        );
+      }
+
+      $slider
+        .find("input")
+        .off("input.localformSlider")
+        .on("input.localformSlider", syncSlider);
+      syncSlider();
+    }
+
+    // The unit a constant sum is shared out in is written into each item's
+    // box, so the grid reads the way it will be filled in.
+    function bindAllocation($allocation) {
+      if (!$allocation.length) {
+        return;
+      }
+
+      var $card = $allocation.closest(".localform-field-card");
+
+      $allocation
+        .find("input")
+        .off("input.localformAllocation")
+        .on("input.localformAllocation", function () {
+          decorateMatrix($card.find(".localform-field-matrix"));
+        });
+
+      decorateMatrix($card.find(".localform-field-matrix"));
+    }
+
+    // The scale as it will be answered: a row of stars, or the numbers that
+    // will be there to pick from.
+    function renderRatingPreview(min, max, style) {
+      if (isNaN(min) || isNaN(max) || max <= min) {
+        return "";
+      }
+
+      var html = "";
+      var value;
+
+      for (value = min; value <= max; value++) {
+        html +=
+          style === "stars"
+            ? '<span class="localform-rating-star dashicons dashicons-star-filled"></span>'
+            : '<span class="localform-rating-step">' +
+              escapeHtml(String(value)) +
+              "</span>";
+      }
+
+      return html;
+    }
+
+    // The columns a Likert is answered on: a preset's own wording at the
+    // chosen width, or the labels typed into a custom scale.
+    function likertPresetLabels($matrix) {
+      var presets = localform_admin.strings.likert_scale_labels || {};
+      var slug = $matrix.find(".localform-likert-scale-select").val();
+      var scales = presets[slug] || {};
+      var points =
+        parseInt($matrix.find(".localform-likert-points-select").val(), 10) || 5;
+      // Same fallbacks Likert::preset_labels() makes: the width asked for, the
+      // default width, then whatever the preset does have.
+      var labels = scales[points] || scales[5];
+
+      if (!labels) {
+        var widths = Object.keys(scales);
+        labels = widths.length ? scales[widths[0]] : null;
+      }
+
+      return (labels || ["1", "2", "3", "4", "5"]).slice();
+    }
+
+    // The headings as they stand on screen - the preset a custom scale is
+    // about to replace, which is what it starts out as.
+    function matrixDrawnLabels($matrix) {
+      return $matrix
+        .find(
+          ".localform-matrix-col:not(.localform-matrix-col--extra) .localform-matrix-col-label",
+        )
+        .map(function () {
+          return $(this).text();
+        })
+        .get();
+    }
+
+    function matrixHeadLabels($matrix) {
+      return $matrix
+        .find(".localform-matrix-col-input")
+        .map(function () {
+          return $(this).val();
+        })
+        .get();
+    }
+
+    function matrixStoredLabels($matrix) {
+      return $matrix
+        .find(".localform-likert-custom-store input")
+        .map(function () {
+          return $(this).val();
+        })
+        .get();
+    }
+
+    function matrixColumnHtml(fieldId, label) {
+      return (
+        '<div class="localform-matrix-col">' +
+        '<input type="text" class="localform-matrix-col-input" name="fields[' +
+        fieldId +
+        '][likert_labels][]" value="' +
+        escapeHtml(label || "") +
+        '" placeholder="' +
+        escapeHtml(localform_admin.strings.likert_column || "Column label") +
+        '">' +
+        '<button type="button" class="localform-remove-matrix-col" title="' +
+        escapeHtml(
+          localform_admin.strings.likert_remove_column || "Remove column",
+        ) +
+        '"><span class="dashicons dashicons-no-alt"></span></button>' +
+        "</div>"
+      );
+    }
+
+    // Narrowest and widest a custom scale may be - Likert::MIN_POINTS and
+    // Likert::MAX_POINTS, which the save enforces either way.
+    var LIKERT_MIN_POINTS = 2;
+    var LIKERT_MAX_POINTS = 10;
+
+    // Draws the grid a matrix question is set up in: the column headings along
+    // the top and an answer cell under each of them on every row, so the card
+    // shows the question being built rather than a list of settings that
+    // describe it.
+    //
+    // Everything drawn here is derived - from the scale, from the options list
+    // or from the items themselves - so it is thrown away and redrawn whenever
+    // one of those changes. The one exception is a custom scale, whose labels
+    // *are* the column headings: those are inputs that post, and they are
+    // parked in the hidden store while a preset is selected instead.
+    function decorateMatrix($matrix) {
+      if (!$matrix.length) {
+        return;
+      }
+
+      var $head = $matrix.find(".localform-matrix-head");
+      if (!$head.length) {
+        return;
+      }
+
+      var type = $matrix.attr("data-matrix-type") || "likert";
+      var fieldId = $matrix.closest(".localform-field-card").data("field-id");
+      var $card = $matrix.closest(".localform-field-card");
+      var isLikert = type === "likert";
+      var isCustom = isLikert && $matrix.hasClass("is-custom-scale");
+      var $store = $matrix.find(".localform-likert-custom-store");
+      var columns = [];
+      var editable = false;
+      var cell = "";
+
+      if (isLikert) {
+        var stored = matrixHeadLabels($matrix);
+        if (!stored.length) {
+          stored = matrixStoredLabels($matrix);
+        }
+
+        if (isCustom) {
+          // Switching to Custom starts from the scale being replaced, so the
+          // grid is never blank and the wording is there to edit.
+          if (stored.length >= LIKERT_MIN_POINTS) {
+            columns = stored;
+          } else {
+            var drawn = matrixDrawnLabels($matrix);
+            columns = drawn.length >= LIKERT_MIN_POINTS ? drawn : likertPresetLabels($matrix);
+          }
+          columns = columns.slice(0, LIKERT_MAX_POINTS);
+          while (columns.length < LIKERT_MIN_POINTS) {
+            columns.push("");
+          }
+          editable = true;
+          $store.empty();
+        } else {
+          columns = likertPresetLabels($matrix);
+          // Park the typed labels somewhere they still post, so a custom scale
+          // survives a save made while a preset is selected.
+          $store.empty();
+          stored.forEach(function (label) {
+            $store.append(
+              '<input type="hidden" name="fields[' +
+                fieldId +
+                '][likert_labels][]" value="' +
+                escapeHtml(label) +
+                '">',
+            );
+          });
+        }
+
+        cell = "radio";
+      } else if (type === "grid" || type === "checkbox_grid") {
+        // A grid's columns are its options, edited in the list above.
+        columns = $card
+          .find('.localform-field-options input[name$="[options][]"]')
+          .map(function () {
+            return $(this).val();
+          })
+          .get();
+        cell = type === "grid" ? "radio" : "checkbox";
+      } else if (type === "allocation") {
+        cell = "box";
+      }
+
+      var extras = [];
+      if (isLikert && $matrix.find(".localform-likert-na-input").is(":checked")) {
+        extras.push(localform_admin.strings.likert_na_column || "Not applicable");
+      }
+
+      var head = '<div class="localform-matrix-corner"></div>';
+      head += '<div class="localform-matrix-cols">';
+      columns.forEach(function (label) {
+        head += editable
+          ? matrixColumnHtml(fieldId, label)
+          : '<div class="localform-matrix-col"><span class="localform-matrix-col-label">' +
+            escapeHtml(label) +
+            "</span></div>";
+      });
+      extras.forEach(function (label) {
+        head +=
+          '<div class="localform-matrix-col localform-matrix-col--extra"><span class="localform-matrix-col-label">' +
+          escapeHtml(label) +
+          "</span></div>";
+      });
+      head += "</div>";
+      if (editable && columns.length < LIKERT_MAX_POINTS) {
+        head +=
+          '<button type="button" class="localform-add-matrix-col" title="' +
+          escapeHtml(localform_admin.strings.likert_add_column || "Add column") +
+          '"><span class="dashicons dashicons-plus-alt2"></span></button>';
+      }
+
+      // A statement that has been left blank is dropped on save, so what
+      // counts here is what has actually been typed.
+      var typed = $matrix
+        .find('.localform-matrix-row input[type="text"]')
+        .filter(function () {
+          return $.trim($(this).val()) !== "";
+        }).length;
+
+      $matrix.toggleClass("has-no-statements", typed === 0);
+      $matrix.toggleClass("has-grid", columns.length + extras.length > 0);
+      $matrix.toggleClass("is-editable-scale", editable);
+      $head.html(columns.length + extras.length ? head : "");
+
+      // One cell per column on every row, plus the box a constant sum is
+      // shared out in - which has no columns of its own.
+      var unit = $card.find(".localform-allocation-unit").val() || "";
+      var cells = "";
+      if (cell === "box") {
+        cells =
+          '<div class="localform-matrix-cells"><span class="localform-matrix-box">0</span>' +
+          (unit
+            ? '<span class="localform-matrix-unit">' +
+              escapeHtml(unit) +
+              "</span>"
+            : "") +
+          "</div>";
+      } else if (columns.length + extras.length) {
+        cells = '<div class="localform-matrix-cells">';
+        columns.concat(extras).forEach(function () {
+          cells +=
+            '<span class="localform-matrix-cell"><span class="localform-matrix-dot localform-matrix-dot--' +
+            cell +
+            '"></span></span>';
+        });
+        cells += "</div>";
+      }
+
+      $matrix.find(".localform-matrix-row").each(function () {
+        var $row = $(this);
+        $row.find(".localform-matrix-cells").remove();
+        if (cells) {
+          $row.find(".localform-remove-matrix-row").before(cells);
+        }
+      });
+    }
+
+    // The statements list, and the one thing the scale controls have to do:
+    // a custom scale is typed out, a preset one is chosen by width, and only
+    // the control that applies is on screen. Every one of them redraws the
+    // grid, because every one of them changes what the question will look
+    // like to whoever answers it.
+    function bindMatrix($matrix) {
+      if (!$matrix.length) {
+        return;
+      }
+
+      var $scale = $matrix.find(".localform-likert-scale-select");
+
+      function syncScale() {
+        $matrix.toggleClass("is-custom-scale", $scale.val() === "custom");
+      }
+
+      function redraw() {
+        decorateMatrix($matrix);
+      }
+
+      $scale.off("change").on("change", function () {
+        syncScale();
+        redraw();
+      });
+
+      $matrix
+        .find(".localform-likert-points-select, .localform-likert-na-input")
+        .off("change.localformMatrix")
+        .on("change.localformMatrix", redraw);
+
+      $matrix
+        .off("input.localformMatrixRow")
+        .on(
+          "input.localformMatrixRow",
+          '.localform-matrix-row input[type="text"]',
+          redraw,
+        );
+
+      $matrix
+        .off("click.localformMatrixCol")
+        .on("click.localformMatrixCol", ".localform-add-matrix-col", function () {
+          var fieldId = $matrix
+            .closest(".localform-field-card")
+            .data("field-id");
+          $matrix.find(".localform-matrix-cols").append(matrixColumnHtml(fieldId, ""));
+          redraw();
+          $matrix.find(".localform-matrix-col-input").last().focus();
+        })
+        .on("click.localformMatrixCol", ".localform-remove-matrix-col", function () {
+          if ($matrix.find(".localform-matrix-col-input").length <= LIKERT_MIN_POINTS) {
+            return;
+          }
+          $(this).closest(".localform-matrix-col").remove();
+          redraw();
+        });
+
+      $matrix
+        .find(".localform-add-matrix-row")
+        .off("click")
+        .on("click", function () {
+          var fieldId = $matrix
+            .closest(".localform-field-card")
+            .data("field-id");
+          var $row = $(
+            renderMatrixRow(
+              fieldId,
+              "",
+              "",
+              $matrix.attr("data-matrix-type") || "likert",
+            ),
+          );
+          $matrix.find(".localform-matrix-rows").append($row);
+          bindMatrixRow($row);
+          redraw();
+          $row.find('input[type="text"]').focus();
+        });
+
+      $matrix.find(".localform-matrix-row").each(function () {
+        bindMatrixRow($(this));
+      });
+
+      syncScale();
+      redraw();
+    }
+
+    function bindMatrixRow($row) {
+      $row
+        .find(".localform-remove-matrix-row")
+        .off("click")
+        .on("click", function () {
+          var $matrix = $row.closest(".localform-field-matrix");
+          $row.remove();
+          decorateMatrix($matrix);
+        });
+    }
+
     function bindOptions($options) {
       if (!$options.length) {
         return;
+      }
+
+      // A grid's columns are its options, so the grid below follows the list
+      // as it is typed rather than only after the form is saved.
+      function redrawGrid() {
+        decorateMatrix(
+          $options.closest(".localform-field-card").find(".localform-field-matrix"),
+        );
       }
 
       $options
@@ -1057,14 +1863,24 @@
           $options.find(".localform-options-list").append($row);
           bindOptionRow($row, $options);
           renumberOptions($options);
+          redrawGrid();
           $row.find('input[type="text"]').focus();
         });
+
+      $options
+        .off("input.localformGrid")
+        .on(
+          "input.localformGrid",
+          'input[name$="[options][]"]',
+          redrawGrid,
+        );
 
       $options.find(".localform-option-row").each(function () {
         bindOptionRow($(this), $options);
       });
 
       renumberOptions($options);
+      redrawGrid();
     }
 
     function bindOptionRow($row, $options) {
@@ -1073,8 +1889,10 @@
         .off("click")
         .on("click", function () {
           var $list = $options || $row.closest(".localform-field-options");
+          var $card = $row.closest(".localform-field-card");
           $row.remove();
           renumberOptions($list);
+          decorateMatrix($card.find(".localform-field-matrix"));
         });
     }
 
@@ -1102,7 +1920,10 @@
     var $securityToggle = $builder.find("#localform_security_override");
     if ($securityToggle.length) {
       var syncSecurity = function () {
-        $builder.toggleClass("is-security-override", $securityToggle[0].checked);
+        $builder.toggleClass(
+          "is-security-override",
+          $securityToggle[0].checked,
+        );
       };
       $securityToggle.on("change", syncSecurity);
       syncSecurity();
@@ -1112,7 +1933,9 @@
     // message are always in the DOM and always post, so a form switched back
     // to public keeps the roles it was given rather than losing them to a
     // radio button. `data-shown-when` lists the modes a block belongs to.
-    var $accessModes = $builder.find('.localform-access-modes input[name="access"]');
+    var $accessModes = $builder.find(
+      '.localform-access-modes input[name="access"]',
+    );
     if ($accessModes.length) {
       var $accessCard = $builder.find("#localform-section-form-access");
 
@@ -1167,7 +1990,9 @@
           "<span>" +
           escapeHtml(label) +
           "</span>" +
-          (description ? "<small>" + escapeHtml(description) + "</small>" : "") +
+          (description
+            ? "<small>" + escapeHtml(description) + "</small>"
+            : "") +
           "</span>" +
           "</button>",
       );
@@ -1251,7 +2076,8 @@
     var $canvasInner = $builder.find(".localform-builder-canvas-inner");
     if ($floatingToolbar.length && $canvasInner.length) {
       var adminBarHeight = $("#wpadminbar").outerHeight() || 32;
-      var topBarHeight = $builder.find(".localform-top-bar").outerHeight() || 64;
+      var topBarHeight =
+        $builder.find(".localform-top-bar").outerHeight() || 64;
       var stickyOffset = adminBarHeight + topBarHeight + 20;
 
       function positionFloatingToolbar() {
@@ -1283,6 +2109,18 @@
       if (target === "settings") {
         buildSettingsNav();
       }
+      // Lets a panel that only has work to do while it is on screen - the
+      // Design tab's preview - find out without watching every tab itself.
+      $(document).trigger("localform:tab", [target]);
+    });
+
+    // Anything anywhere on the screen can send someone to a tab by carrying
+    // data-tab-target. The Design button in the top bar is the reason this
+    // exists: Design used to open there, so the button stays and now points
+    // at the tab that replaced it.
+    $builder.on("click", "[data-tab-target]", function () {
+      var target = $(this).data("tab-target");
+      $tabs.filter('[data-tab="' + target + '"]').trigger("click");
     });
 
     // Settings sidebar nav - built lazily the first time the Settings tab
@@ -1421,7 +2259,9 @@
                     shortDate(closes),
                   )
                 : "",
-            ]) || s.summary_open || ""
+            ]) ||
+            s.summary_open ||
+            ""
           );
         },
 
@@ -1455,7 +2295,9 @@
 
         "localform-section-custom-fields": function ($card) {
           var filled = $card
-            .find('.localform-custom-field-row input[name="custom_fields[key][]"]')
+            .find(
+              '.localform-custom-field-row input[name="custom_fields[key][]"]',
+            )
             .filter(function () {
               return $.trim(this.value) !== "";
             }).length;
@@ -1511,7 +2353,9 @@
           masterEl && $card[0].contains(masterEl) ? $(masterEl) : $();
 
         var $head = $('<div class="localform-settings-card-head"></div>');
-        var $summary = $('<span class="localform-settings-card-summary"></span>');
+        var $summary = $(
+          '<span class="localform-settings-card-summary"></span>',
+        );
         var $rest = $h3.nextAll();
 
         // The same class marks the card as "the builder has been through
@@ -1532,7 +2376,11 @@
         // nothing to fold either.
         var hasMaster = $master.length === 1 && $body.length === 1;
 
-        var entry = { id: id, $card: $card, master: hasMaster ? $master : null };
+        var entry = {
+          id: id,
+          $card: $card,
+          master: hasMaster ? $master : null,
+        };
         settingsCards[id] = entry;
 
         var setSummary = function () {
@@ -1545,7 +2393,9 @@
               text = "";
             }
           } else if (hasMaster) {
-            text = $master[0].checked ? s.summary_on || "" : s.summary_off || "";
+            text = $master[0].checked
+              ? s.summary_on || ""
+              : s.summary_off || "";
           }
           $summary.text(text);
         };
@@ -1579,7 +2429,25 @@
           $master.attr("aria-label", labelText);
         }
         $label.addClass("localform-toggle-master-moved");
-        $head.append($master);
+
+        // A tick box that posts nothing when unticked is usually paired with a
+        // hidden field of the same name carrying "0", so the save handler can
+        // tell "switched off" from "not on the screen". That only works while
+        // the hidden one comes first: PHP keeps the last value it is given for
+        // a repeated name.
+        //
+        // The header is built above the body, so moving the switch on its own
+        // put it in front of its own fallback and every save read 0 - the
+        // Payments and Mailing list switches could not be turned on at all.
+        // The pair travels together.
+        var masterName = $master.attr("name") || "";
+        var $fallback = masterName
+          ? $card.find('input[type="hidden"]').filter(function () {
+              return this.name === masterName;
+            })
+          : $();
+
+        $head.append($fallback).append($master);
 
         var setFolded = function (folded) {
           $card.toggleClass("is-folded", folded);
@@ -1688,8 +2556,14 @@
 
       var sectionGroupOrder = [
         { key: "form", label: navStrings.settings_group_form || "Form" },
-        { key: "event", label: navStrings.settings_group_event || "Event & booking" },
-        { key: "responses", label: navStrings.settings_group_responses || "Responses" },
+        {
+          key: "event",
+          label: navStrings.settings_group_event || "Event & booking",
+        },
+        {
+          key: "responses",
+          label: navStrings.settings_group_responses || "Responses",
+        },
         { key: "more", label: navStrings.settings_group_more || "More" },
       ];
 
@@ -1813,7 +2687,9 @@
 
       var $empty = $(
         '<p class="localform-settings-filter-empty" hidden>' +
-          escapeHtml(navStrings.settings_filter_none || "Nothing matches that.") +
+          escapeHtml(
+            navStrings.settings_filter_none || "Nothing matches that.",
+          ) +
           "</p>",
       );
 
@@ -1881,7 +2757,9 @@
         sections.forEach(function (s) {
           var $el = $("#" + s.id);
           var visible =
-            $el.length > 0 && $el.is(":visible") && !$el.hasClass("is-filtered-out");
+            $el.length > 0 &&
+            $el.is(":visible") &&
+            !$el.hasClass("is-filtered-out");
 
           s.$item.toggle(visible);
 
@@ -2026,57 +2904,85 @@
       });
     }
 
-    // Design panel toggle (palette icon in top bar).
+    // The palette button in the top bar is the tab shortcut now; the class
+    // still tracks whether Design is the tab on screen, so it reads as
+    // pressed while you are in there.
     var $designBtn = $builder.find("#localform-design-btn");
-    var $designPanel = $builder.find("#localform-design-panel");
 
-    $designBtn.on("click", function (e) {
-      e.stopPropagation();
-      var opening = $designPanel.prop("hidden");
-      $designPanel.prop("hidden", !opening);
-      $designBtn.toggleClass("is-active", opening);
-    });
+    $(document)
+      .off("localform:tab.ffDesign")
+      .on("localform:tab.ffDesign", function (e, target) {
+        $designBtn.toggleClass("is-active", target === "design");
+      });
 
-    $(document).on("click.ffDesign", function (e) {
-      if (
-        !$designPanel.prop("hidden") &&
-        !$(e.target).closest("#localform-design-panel, #localform-design-btn")
-          .length
-      ) {
-        $designPanel.prop("hidden", true);
-        $designBtn.removeClass("is-active");
-      }
-    });
+    // "Design has moved" - shown beside that button to whoever knew it as a
+    // popover, and never again once they say so. Dismissing posts in the
+    // background: this sits on the builder, and a page load would take
+    // unsaved edits with it.
+    var $designMoved = $builder.find("#localform-design-moved");
 
-    $(document).on("keydown.ffDesign", function (e) {
-      if (e.key === "Escape" && !$designPanel.prop("hidden")) {
-        $designPanel.prop("hidden", true);
-        $designBtn.removeClass("is-active");
-        $designBtn.focus();
-      }
-    });
+    if ($designMoved.length) {
+      var dismissDesignHint = function () {
+        $designMoved.remove();
 
-    // Background image picker in design panel.
+        $.post(localform_admin.ajax_url || window.ajaxurl, {
+          action: "localform_dismiss_design_hint",
+          nonce: localform_admin.design_hint_nonce || "",
+        });
+      };
+
+      $designMoved
+        .find(".localform-design-moved-dismiss")
+        .on("click", dismissDesignHint);
+
+      // Opening the tab settles it too - whether that was the pointer's own
+      // "Take me there" or somebody finding it unaided. Which is why the
+      // button beside it carries only data-tab-target and is not wired up
+      // here: dismissing on click would take it out of the DOM before the
+      // delegated navigation handler further up could see the event.
+      //
+      // Bound with .on rather than .one because it is the Design tab
+      // specifically that settles it - .one would be spent on whichever tab
+      // happened to be opened first.
+      $(document)
+        .off("localform:tab.ffDesignHint")
+        .on("localform:tab.ffDesignHint", function (e, target) {
+          if (target === "design") {
+            $(document).off("localform:tab.ffDesignHint");
+            dismissDesignHint();
+          }
+        });
+    }
+
+    // The builder canvas - the styled, editable form on the Questions tab.
+    // Declared ahead of the design controls below, all of which paint into
+    // it as well as into the Design tab's preview.
+    var $canvas = $("#localform-builder-canvas");
+
+    // Background image picker on the Design tab.
     var $bgInput = $builder.find("#localform_background_image");
     var $bgPreview = $builder.find(".localform-design-bg-preview");
     var $bgRemove = $builder.find(".localform-remove-bg-image");
 
-    // Show whatever the hidden input holds: on the canvas, and as the preview
-    // thumbnail in the design panel. The input is the source of truth, so this
-    // serves the picker, the remove button and a form replaced underneath us.
+    // Show whatever the hidden input holds: on the canvas, in the preview,
+    // and as the thumbnail beside the picker. The input is the source of
+    // truth, so this serves the picker, the remove button and a form replaced
+    // underneath us.
     function showBackgroundImage() {
       var url = $bgInput.val() || "";
 
       $bgPreview.toggle(!!url).find("img").attr("src", url);
       $bgRemove.toggle(!!url);
 
-      if (!$canvas.length) {
-        return;
-      }
+      [$canvas[0], previewForm()].forEach(function (el) {
+        if (!el) {
+          return;
+        }
 
-      $canvas[0].style.backgroundImage = url ? "url(" + url + ")" : "";
-      $canvas[0].style.backgroundSize = url ? "cover" : "";
-      $canvas[0].style.backgroundPosition = url ? "center" : "";
+        el.style.backgroundImage = url ? "url(" + url + ")" : "";
+        el.style.backgroundSize = url ? "cover" : "";
+        el.style.backgroundPosition = url ? "center" : "";
+      });
     }
 
     $builder.find(".localform-select-bg-image").on("click", function (e) {
@@ -2086,7 +2992,8 @@
       }
       var frame = wp.media({
         title:
-          localform_admin.strings.select_background || "Select Background Image",
+          localform_admin.strings.select_background ||
+          "Select Background Image",
         multiple: false,
         library: { type: "image" },
       });
@@ -2102,8 +3009,75 @@
       showBackgroundImage();
     });
 
-    // Live-preview: sync form color settings to the canvas CSS variables.
-    var $canvas = $("#localform-builder-canvas");
+    // ---------------------------------------------------------------------
+    // Live preview of the design settings
+    //
+    // Two things show a form's styling: the builder canvas on the Questions
+    // tab, and the preview iframe standing beside the controls on the Design
+    // tab. Both are driven from here, so a control is wired once and lands in
+    // whichever of them the person is looking at.
+    //
+    // The frame is a srcdoc document from this same origin, so its styling
+    // can be nudged in place. That matters: the alternative is a round trip
+    // to the server for every nudge of a colour picker. The round trip is
+    // still there for changes of structure, behind the Refresh button, and
+    // the frame is re-rendered whenever the tab is opened - so nothing here
+    // has to stay right for longer than the tab is on screen.
+    // ---------------------------------------------------------------------
+
+    // The rendered form inside the design preview, or null while the frame is
+    // empty, still loading, or on a tab that is not open. Looked up per call
+    // rather than cached: every re-render replaces the document this points
+    // into.
+    function previewForm() {
+      var frame = document.querySelector(
+        "#localform-design-preview .localform-preview-frame",
+      );
+      if (!frame) {
+        return null;
+      }
+
+      var doc = null;
+      try {
+        doc = frame.contentDocument;
+      } catch (e) {
+        return null;
+      }
+
+      return doc ? doc.querySelector(".localform-wrapper") : null;
+    }
+
+    // Set a CSS custom property on both. On the frame it goes on the form
+    // wrapper rather than the document: the server writes the form's own
+    // scheme to `#localform-<id>`, and a property set further up would lose
+    // to it.
+    function setDesignProperty(cssVar, value) {
+      if ($canvas.length) {
+        $canvas[0].style.setProperty(cssVar, value);
+      }
+
+      var form = previewForm();
+      if (form) {
+        form.style.setProperty(cssVar, value);
+      }
+    }
+
+    // A colour also decides the ones nobody picks - the border, the two
+    // quieter text shades, the hover primary. That arithmetic lives on the
+    // server (LocalForm\Frontend::derived_colors), and copying it here would
+    // be a second version of it to keep in step. So the poke below is the
+    // instant half - the colour you are dragging, on screen as you drag it -
+    // and a re-render a moment after you stop brings its companions in line
+    // from the one place that computes them.
+    var settleTimer = null;
+
+    function settleDesignPreview() {
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(function () {
+        $(document).trigger("localform:design:settled");
+      }, 500);
+    }
+
     var colorMap = {
       "style_settings[primary_color]": "--lf-primary",
       "style_settings[background_color]": "--lf-bg",
@@ -2114,18 +3088,31 @@
       $builder
         .find('input[name="' + inputName + '"]')
         .on("input change", function () {
-          $canvas[0].style.setProperty(cssVar, $(this).val());
+          setDesignProperty(cssVar, $(this).val());
+          settleDesignPreview();
         });
     });
 
-    // Live-preview: show/hide canvas logo when the toggle changes.
+    // Live-preview: show/hide the logo when the toggle changes.
     $builder.find("#localform_show_logo").on("change", function () {
-      $canvas.find(".localform-canvas-logo").toggle(this.checked);
+      var shown = this.checked;
+      $canvas.find(".localform-canvas-logo").toggle(shown);
+
+      var form = previewForm();
+      if (form) {
+        $(form).find(".localform-logo").toggle(shown);
+      }
     });
 
-    // Live-preview: show/hide canvas footer when the toggle changes.
+    // Live-preview: show/hide the footer when the toggle changes.
     $builder.find("#localform_show_footer").on("change", function () {
-      $canvas.find(".localform-canvas-footer").toggle(this.checked);
+      var shown = this.checked;
+      $canvas.find(".localform-canvas-footer").toggle(shown);
+
+      var form = previewForm();
+      if (form) {
+        $(form).find(".localform-footer").toggle(shown);
+      }
     });
 
     // Live-preview: sync font family to the canvas CSS variable. Both the
@@ -2140,19 +3127,96 @@
         return;
       }
 
-      $canvas[0].style.setProperty("--lf-font", font.stack);
+      setDesignProperty("--lf-font", font.stack);
 
-      if (font.css_url && !$('link[href="' + font.css_url + '"]').length) {
-        $('<link rel="stylesheet">').attr("href", font.css_url).appendTo("head");
+      // The face itself has to be in whichever document is about to ask for
+      // it - this one for the canvas, the frame's own for the preview.
+      var form = previewForm();
+      var documents = [document];
+      if (form && form.ownerDocument) {
+        documents.push(form.ownerDocument);
       }
+
+      if (!font.css_url) {
+        return;
+      }
+
+      documents.forEach(function (doc) {
+        if (doc.querySelector('link[href="' + font.css_url + '"]')) {
+          return;
+        }
+
+        var link = doc.createElement("link");
+        link.rel = "stylesheet";
+        link.href = font.css_url;
+        doc.head.appendChild(link);
+      });
     });
 
-    // Live-preview: sync font size to the canvas class.
+    // A preset fills in the controls and is then out of the way - it is not
+    // stored, and nothing below is locked to it afterwards. Values are applied
+    // by setting each control and firing its own change event, so every
+    // live-preview handler already wired up here runs exactly as it would for
+    // a person moving that control by hand. Nothing about a preset needs to
+    // know what those handlers do.
+    $builder.on("click", ".localform-design-preset", function () {
+      var values = $(this).data("preset") || {};
+
+      Object.keys(values).forEach(function (setting) {
+        var $control = $builder.find(
+          '[name="style_settings[' + setting + ']"]',
+        );
+        if (!$control.length) {
+          return;
+        }
+
+        // A radio group is several controls and a checkbox is a state, so
+        // neither takes a value the way a colour input or a select does.
+        // No preset ships one today; getting it right here is what stops the
+        // first one that does from silently rewriting a name attribute.
+        if ($control.is(":radio")) {
+          $control
+            .filter('[value="' + values[setting] + '"]')
+            .prop("checked", true)
+            .trigger("change");
+          return;
+        }
+
+        if ($control.is(":checkbox")) {
+          $control.prop("checked", !!values[setting]).trigger("change");
+          return;
+        }
+
+        $control.val(values[setting]).trigger("input").trigger("change");
+      });
+    });
+
+    // Shape and layout are the server's to compute - a corner style is a pair
+    // of radii, a layout is a handful of properties turned off together - and
+    // the builder canvas deliberately does not carry them, because the
+    // builder's own controls inside it are drawn with the same properties.
+    // So these settle straight into a re-render rather than being poked at the
+    // frame, and the preview is where their effect is seen.
+    $builder
+      .find("[data-design-shape], input[name='style_settings[layout]']")
+      .on("change", settleDesignPreview);
+
+    // Live-preview: sync font size, which is a class rather than a property.
     $builder.find("#localform_font_size").on("change", function () {
       var size = $(this).val();
+      var sizeClass = size !== "md" ? "localform-font-" + size : "";
+
       $canvas.removeClass("localform-font-sm localform-font-lg");
-      if (size !== "md") {
-        $canvas.addClass("localform-font-" + size);
+      if (sizeClass) {
+        $canvas.addClass(sizeClass);
+      }
+
+      var form = previewForm();
+      if (form) {
+        $(form).removeClass("localform-font-sm localform-font-lg");
+        if (sizeClass) {
+          $(form).addClass(sizeClass);
+        }
       }
     });
 
@@ -2189,7 +3253,9 @@
       e.stopPropagation();
       var opening = $sharePanel.prop("hidden");
       $sharePanel.prop("hidden", !opening);
-      $shareBtn.toggleClass("is-active", opening).attr("aria-expanded", opening);
+      $shareBtn
+        .toggleClass("is-active", opening)
+        .attr("aria-expanded", opening);
     });
 
     function closeSharePanel() {
@@ -2437,7 +3503,9 @@
           return {
             node: freshCard,
             changed: cardChanged(
-              $fieldList.find('.localform-field-card[data-field-id="' + id + '"]'),
+              $fieldList.find(
+                '.localform-field-card[data-field-id="' + id + '"]',
+              ),
               freshCard,
             ),
           };

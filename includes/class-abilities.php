@@ -336,12 +336,65 @@ class Abilities {
 							'placeholder' => [ 'type' => 'string' ],
 							'options'     => [
 								'type'        => 'array',
-								'description' => __( 'Choices for dropdown and radio.', 'localform' ),
+								'description' => __( 'Choices for dropdown, radio and checkbox, and the columns of a grid or checkbox_grid.', 'localform' ),
 								'items'       => [ 'type' => 'string' ],
 							],
 							'content'     => [
 								'type'        => 'string',
 								'description' => __( 'Body of a text_block or section. Limited HTML allowed.', 'localform' ),
+							],
+
+							// A matrix question - likert, grid or
+							// checkbox_grid - asks the same thing about
+							// several statements. Statements may be given as
+							// plain wording; ids are generated for the ones
+							// that have none, and answers are stored against
+							// them.
+							'matrix_rows'   => [
+								'type'        => 'array',
+								'description' => __( 'Statements for a likert, grid, checkbox_grid, ranking or allocation question, one per row, up to 20. Plain strings, or objects with `id` and `label` - keep an existing id to reword a statement without losing the answers already collected. A grid takes its columns from `options`, a likert from its scale, a ranking from how many statements there are, and an allocation has none.', 'localform' ),
+								'items'       => [ 'type' => 'string' ],
+							],
+							'likert_scale'  => [
+								'type'        => 'string',
+								'description' => __( 'Scale a likert question is asked on: agreement, frequency, satisfaction, importance, likelihood, or custom with likert_labels.', 'localform' ),
+							],
+							'likert_points' => [
+								'type'        => 'integer',
+								'description' => __( 'Points on a preset likert scale: 3, 4, 5 or 7. Defaults to 5.', 'localform' ),
+							],
+							'likert_labels' => [
+								'type'        => 'array',
+								'description' => __( 'Labels for a custom likert scale, lowest first.', 'localform' ),
+								'items'       => [ 'type' => 'string' ],
+							],
+							'allocation_total' => [
+								'type'        => 'integer',
+								'description' => __( 'What an allocation question shares out across its statements. Defaults to 100; an answer has to add up to exactly this.', 'localform' ),
+							],
+							'allocation_unit'  => [
+								'type'        => 'string',
+								'description' => __( 'What an allocation question is counted in, e.g. "points". Shown beside each box.', 'localform' ),
+							],
+							'min_value'        => [
+								'type'        => 'number',
+								'description' => __( 'Lowest accepted value on a number question, and the low end of a slider.', 'localform' ),
+							],
+							'max_value'        => [
+								'type'        => 'number',
+								'description' => __( 'Highest accepted value on a number question, and the high end of a slider.', 'localform' ),
+							],
+							'slider_step'      => [
+								'type'        => 'number',
+								'description' => __( 'How far a slider moves at a time. Defaults to 1.', 'localform' ),
+							],
+							'slider_min_label' => [
+								'type'        => 'string',
+								'description' => __( 'Wording printed under the low end of a slider.', 'localform' ),
+							],
+							'slider_max_label' => [
+								'type'        => 'string',
+								'description' => __( 'Wording printed under the high end of a slider.', 'localform' ),
 							],
 
 							// The answer key. Only read on a gradable type
@@ -365,6 +418,10 @@ class Abilities {
 					],
 				],
 				'success_message'     => [ 'type' => 'string' ],
+				'submit_label'        => [
+					'type'        => 'string',
+					'description' => __( 'What this form\'s submit button says. Empty follows the site-wide label under LocalForm > Settings, which is "Register" unless that was changed.', 'localform' ),
+				],
 				'redirect_url'        => [ 'type' => 'string' ],
 				'webhook_url'         => [ 'type' => 'string' ],
 				'save_submissions'    => [ 'type' => 'boolean' ],

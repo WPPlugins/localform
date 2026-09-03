@@ -26,6 +26,14 @@ class Admin {
 	 */
 	public const DOCS_URL = 'https://docs.localform.dev';
 
+	/**
+	 * Remembers that this user has been shown where the Design panel went.
+	 *
+	 * Per user rather than per site: the move is a surprise to whoever knew
+	 * the old popover, and each of them meets it on their own first visit.
+	 */
+	public const DESIGN_HINT_META = 'localform_design_tab_hint_dismissed';
+
 	public static function init(): void {
 		add_action( 'admin_menu', [ self::class, 'register_menus' ] );
 		add_action( 'admin_enqueue_scripts', [ self::class, 'enqueue_assets' ] );
@@ -41,6 +49,7 @@ class Admin {
 		add_action( 'admin_post_localform_dismiss_email_failure', [ self::class, 'dismiss_email_failure' ] );
 		add_action( 'admin_post_localform_clear_spam_log', [ self::class, 'clear_spam_log' ] );
 		add_action( 'wp_ajax_localform_preview_form', [ self::class, 'preview_form' ] );
+		add_action( 'wp_ajax_localform_dismiss_design_hint', [ self::class, 'dismiss_design_hint' ] );
 		add_action( 'admin_notices', [ self::class, 'render_email_failure_notice' ] );
 		add_action( 'admin_footer', [ self::class, 'print_docs_link_script' ] );
 	}
@@ -249,7 +258,7 @@ class Admin {
 			'localform-admin',
 			'localform_admin',
 			[
-				'strings' => [
+				'strings'           => [
 					'required'            => __( 'Required', 'localform' ),
 					'add_option'          => __( 'Add option', 'localform' ),
 					'key'                 => __( 'Key', 'localform' ),
@@ -320,7 +329,46 @@ class Admin {
 					'no_matching_types'   => __( 'No matching types', 'localform' ),
 					'rating_style_numbers' => __( 'Numbers', 'localform' ),
 					'rating_style_stars'  => __( 'Stars', 'localform' ),
+					'rating_style_nps'    => __( 'Net Promoter Score', 'localform' ),
 					'require_both_dates'  => __( 'Require both start and end date', 'localform' ),
+					'likert_statements'   => __( 'Statements', 'localform' ),
+					'likert_statement'    => __( 'Statement', 'localform' ),
+					'likert_add_statement' => __( 'Add statement', 'localform' ),
+					'likert_scale'        => __( 'Scale', 'localform' ),
+					'likert_custom'       => __( 'Custom', 'localform' ),
+					/* translators: %d: number of points on a Likert scale. */
+					'likert_points'       => __( '%d points', 'localform' ),
+					'likert_points_label' => __( 'Points on the scale', 'localform' ),
+					'likert_na'           => __( 'Offer a "Not applicable" column', 'localform' ),
+					'matrix_require_all'  => __( 'Require an answer to every statement', 'localform' ),
+					'likert_scales'       => array_map(
+						fn( $preset ) => (string) $preset['label'],
+						Likert::presets()
+					),
+					'likert_widths'       => Likert::preset_widths(),
+					/*
+					 * The wording of every preset, at every width. The builder
+					 * draws the grid's column headings from this, so choosing a
+					 * scale shows the question the visitor will answer rather
+					 * than only naming it - which means the labels have to be
+					 * on the page, translated, before anything is picked.
+					 */
+					'likert_scale_labels' => array_map(
+						fn( $preset ) => $preset['scales'],
+						Likert::presets()
+					),
+					'likert_column'       => __( 'Column label', 'localform' ),
+					'likert_add_column'   => __( 'Add column', 'localform' ),
+					'likert_remove_column' => __( 'Remove column', 'localform' ),
+					'likert_na_column'    => __( 'Not applicable', 'localform' ),
+					'matrix_items'        => __( 'Items', 'localform' ),
+					'matrix_item'         => __( 'Item', 'localform' ),
+					'matrix_add_item'     => __( 'Add item', 'localform' ),
+					'matrix_require_all_items' => __( 'Require an answer to every item', 'localform' ),
+					'matrix_no_statements' => __( 'Add a statement, or this question is left off the form.', 'localform' ),
+					'matrix_no_items'     => __( 'Add an item, or this question is left off the form.', 'localform' ),
+					'allocation_total'    => __( 'Total to share out', 'localform' ),
+					'allocation_unit'     => __( 'Unit (optional)', 'localform' ),
 					'correct_answer'      => __( 'Correct answer', 'localform' ),
 					'answer_key'          => __( 'Answer key', 'localform' ),
 					'quiz_points'         => __( 'Points', 'localform' ),
@@ -350,7 +398,11 @@ class Admin {
 					'diagram_empty_section' => __( 'No questions yet.', 'localform' ),
 					'diagram_empty'       => __( 'Add a question to see the diagram of your form.', 'localform' ),
 				],
-				'fonts'   => Fonts::for_script(),
+				'fonts'             => Fonts::for_script(),
+				'ajax_url'          => admin_url( 'admin-ajax.php' ),
+				// Dismissing the "Design has moved" pointer. Its own nonce:
+				// it writes user meta, and the preview's nonce covers a read.
+				'design_hint_nonce' => wp_create_nonce( 'localform_dismiss_design_hint' ),
 			]
 		);
 	}
@@ -377,11 +429,13 @@ class Admin {
 		}
 
 		$style_settings = (array) ( $form->style_settings ?? [] );
-		Fonts::enqueue( $style_settings['font_family'] ?? '' );
+		Fonts::enqueue( Frontend::typography( $style_settings, 'font_family' ) );
 
 		wp_add_inline_style(
 			'localform-admin',
-			Frontend::form_css( $form, '.localform-builder-canvas' )
+			// No derived palette here: the builder's own controls inside the
+			// canvas are drawn with these same custom properties. See form_css().
+			Frontend::form_css( $form, '.localform-builder-canvas', false )
 		);
 	}
 
@@ -660,8 +714,14 @@ class Admin {
 
 		$title             = $form ? $form->title : ( $starter ? $starter['title'] : '' );
 		$description       = $form ? ( $form->description ?? '' ) : '';
+		// Held all the way to the Settings tab's slug input, which renders after
+		// the Design tab - so nothing between here and there may reuse the name.
+		// The Design tab's choice and layout loops did, and every form saved
+		// from the builder came back with the page slug "plain": the last key
+		// of Styles::layouts(), left behind by its own foreach.
 		$slug              = $form ? $form->slug : '';
 		$success_message   = $form ? $form->success_message : __( 'Thank you for your registration.', 'localform' );
+		$submit_label      = $form ? (string) ( $form->submit_label ?? '' ) : '';
 		$webhook_url       = $form ? $form->webhook_url : '';
 		$save_submissions  = $form ? (bool) $form->save_submissions : true;
 		$use_theme_style   = $form ? (bool) $form->use_theme_style : false;
@@ -674,9 +734,7 @@ class Admin {
 		$canvas_card       = sanitize_hex_color( $style_settings['card_color'] ?? '' ) ?: $canvas_defaults['card_color'];
 		$canvas_text       = sanitize_hex_color( $style_settings['text_color'] ?? '' ) ?: $canvas_defaults['text_color'];
 		$canvas_bg_image   = esc_url_raw( $style_settings['background_image'] ?? '' );
-		$canvas_font       = Fonts::normalize_slug( $style_settings['font_family'] ?? '' );
-		$allowed_sizes     = [ 'sm', 'md', 'lg' ];
-		$canvas_font_size  = in_array( $style_settings['font_size'] ?? '', $allowed_sizes, true ) ? $style_settings['font_size'] : 'md';
+		$canvas_font_size  = Frontend::typography( $style_settings, 'font_size' );
 		$custom_fields     = $form ? (array) ( $form->custom_fields ?? [] ) : [];
 		$tags              = $form ? (array) ( $form->tags ?? [] ) : [];
 
@@ -822,6 +880,7 @@ class Admin {
 
 					<nav class="localform-builder-tabs" role="tablist">
 						<button type="button" class="localform-builder-tab is-active" data-tab="questions" role="tab" aria-selected="true"><?php esc_html_e( 'Questions', 'localform' ); ?></button>
+						<button type="button" class="localform-builder-tab" data-tab="design" role="tab" aria-selected="false"><?php esc_html_e( 'Design', 'localform' ); ?></button>
 						<?php if ( $has_saved_form ) : ?>
 							<button type="button" class="localform-builder-tab" data-tab="responses" role="tab" aria-selected="false"><?php esc_html_e( 'Responses', 'localform' ); ?></button>
 						<?php else : ?>
@@ -899,70 +958,30 @@ class Admin {
 							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="2.5" y="16.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="14.5" y="16.5" width="7" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M12 7.5v4.5M6 16.5V12h12v4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
 						</button>
 
+						<?php
+						/*
+						 * Design used to be a popover hanging off this button.
+						 * It is a tab now - the controls outgrew a popover, and
+						 * they belong beside a preview rather than on top of
+						 * one. The button stays where the muscle memory is and
+						 * opens the tab, with a pointer for the people who knew
+						 * it as a panel.
+						 */
+						?>
 						<div class="localform-design-wrap">
-							<button type="button" class="localform-icon-btn localform-design-btn" id="localform-design-btn" title="<?php esc_attr_e( 'Design', 'localform' ); ?>">
+							<button type="button" class="localform-icon-btn localform-design-btn" id="localform-design-btn" data-tab-target="design" title="<?php esc_attr_e( 'Design', 'localform' ); ?>">
 								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3C7.03 3 3 7.03 3 12s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01C11.88 18.23 11.73 17.88 11.73 17.5c0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z" stroke="#605e5c" stroke-width="1.4"/><circle cx="6.5" cy="11.5" r="1.5" fill="#605e5c"/><circle cx="9.5" cy="7.5" r="1.5" fill="#605e5c"/><circle cx="14.5" cy="7.5" r="1.5" fill="#605e5c"/><circle cx="17.5" cy="11.5" r="1.5" fill="#605e5c"/></svg>
 							</button>
-							<div class="localform-design-panel" id="localform-design-panel" hidden>
-								<p class="localform-design-panel-heading"><?php esc_html_e( 'Design', 'localform' ); ?></p>
-								<label class="localform-toggle localform-design-logo-toggle" for="localform_show_logo">
-									<input type="checkbox" class="localform-switch-input" id="localform_show_logo" name="style_settings[show_logo]" value="1" <?php checked( $show_logo ); ?>>
-									<?php esc_html_e( 'Show site logo', 'localform' ); ?>
-								</label>
-								<label class="localform-toggle" for="localform_show_footer">
-									<input type="checkbox" class="localform-switch-input" id="localform_show_footer" name="style_settings[show_footer]" value="1" <?php checked( $show_footer ); ?>>
-									<?php esc_html_e( 'Show footer', 'localform' ); ?>
-								</label>
-								<p class="localform-design-section-label"><?php esc_html_e( 'Colors', 'localform' ); ?></p>
-								<div class="localform-design-colors">
-									<label class="localform-design-color-row" for="localform_primary_color">
-										<input type="color" name="style_settings[primary_color]" id="localform_primary_color" value="<?php echo esc_attr( $canvas_primary ); ?>">
-										<span><?php esc_html_e( 'Primary', 'localform' ); ?></span>
-									</label>
-									<label class="localform-design-color-row" for="localform_background_color">
-										<input type="color" name="style_settings[background_color]" id="localform_background_color" value="<?php echo esc_attr( $canvas_background ); ?>">
-										<span><?php esc_html_e( 'Background', 'localform' ); ?></span>
-									</label>
-									<label class="localform-design-color-row" for="localform_card_color">
-										<input type="color" name="style_settings[card_color]" id="localform_card_color" value="<?php echo esc_attr( $canvas_card ); ?>">
-										<span><?php esc_html_e( 'Card', 'localform' ); ?></span>
-									</label>
-									<label class="localform-design-color-row" for="localform_text_color">
-										<input type="color" name="style_settings[text_color]" id="localform_text_color" value="<?php echo esc_attr( $canvas_text ); ?>">
-										<span><?php esc_html_e( 'Text', 'localform' ); ?></span>
-									</label>
-								</div>
-								<p class="localform-design-section-label"><?php esc_html_e( 'Background Image', 'localform' ); ?></p>
-								<div class="localform-design-bg-wrap">
-									<input type="hidden" name="style_settings[background_image]" id="localform_background_image" value="<?php echo esc_attr( $canvas_bg_image ); ?>">
-									<div class="localform-design-bg-preview"<?php echo empty( $canvas_bg_image ) ? ' style="display:none"' : ''; ?>>
-										<img src="<?php echo esc_url( $canvas_bg_image ); ?>" alt="">
-									</div>
-									<div class="localform-design-bg-btns">
-										<button type="button" class="button button-small localform-select-bg-image"><?php esc_html_e( 'Choose image', 'localform' ); ?></button>
-										<button type="button" class="button button-small localform-remove-bg-image"<?php echo empty( $canvas_bg_image ) ? ' style="display:none"' : ''; ?>><?php esc_html_e( 'Remove', 'localform' ); ?></button>
+							<?php if ( self::show_design_moved_hint( $has_saved_form ) ) : ?>
+								<div class="localform-design-moved" id="localform-design-moved" role="status">
+									<p class="localform-design-moved-title"><?php esc_html_e( 'Design has moved', 'localform' ); ?></p>
+									<p><?php esc_html_e( 'The colors, background and typography that used to open here are now the Design tab, next to a live preview of your form.', 'localform' ); ?></p>
+									<div class="localform-design-moved-actions">
+										<button type="button" class="button button-small button-primary localform-design-moved-go" data-tab-target="design"><?php esc_html_e( 'Take me there', 'localform' ); ?></button>
+										<button type="button" class="button-link localform-design-moved-dismiss"><?php esc_html_e( 'Got it', 'localform' ); ?></button>
 									</div>
 								</div>
-								<p class="localform-design-section-label"><?php esc_html_e( 'Typography', 'localform' ); ?></p>
-								<div class="localform-design-typography">
-									<label class="localform-design-type-row" for="localform_font_family">
-										<span><?php esc_html_e( 'Font', 'localform' ); ?></span>
-										<select name="style_settings[font_family]" id="localform_font_family">
-											<?php foreach ( Fonts::all() as $font_slug => $font ) : ?>
-												<option value="<?php echo esc_attr( $font_slug ); ?>" <?php selected( $canvas_font, $font_slug ); ?>><?php echo esc_html( $font['label'] ); ?></option>
-											<?php endforeach; ?>
-										</select>
-									</label>
-									<label class="localform-design-type-row" for="localform_font_size">
-										<span><?php esc_html_e( 'Size', 'localform' ); ?></span>
-										<select name="style_settings[font_size]" id="localform_font_size">
-											<option value="sm" <?php selected( $canvas_font_size, 'sm' ); ?>><?php esc_html_e( 'Small', 'localform' ); ?></option>
-											<option value="md" <?php selected( $canvas_font_size, 'md' ); ?>><?php esc_html_e( 'Medium', 'localform' ); ?></option>
-											<option value="lg" <?php selected( $canvas_font_size, 'lg' ); ?>><?php esc_html_e( 'Large', 'localform' ); ?></option>
-										</select>
-									</label>
-								</div>
-							</div>
+							<?php endif; ?>
 						</div>
 
 						<?php submit_button( __( 'Save Form', 'localform' ), 'primary', 'submit', false, [ 'class' => 'button button-primary localform-save-btn' ] ); ?>
@@ -1071,6 +1090,245 @@ class Admin {
 					</div>
 
 					<?php
+					/*
+					 * Design tab: every presentation setting a form has, beside
+					 * a preview of what they do to it.
+					 *
+					 * The inputs are the same names the popover posted, so a
+					 * form saved before this tab existed - and any add-on
+					 * reading the request - sees no change at all. What moved
+					 * is where they are read, not what they are called.
+					 */
+					?>
+					<div class="localform-builder-tabpanel" data-tabpanel="design" hidden>
+						<div class="localform-builder-design">
+							<div class="localform-design-controls">
+								<?php
+								/*
+								 * Presets are a starting point, not a setting:
+								 * the button writes its values into the
+								 * controls below and stores nothing of its
+								 * own. See LocalForm\Themes for why.
+								 */
+								?>
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Start from', 'localform' ); ?></h3>
+									<div class="localform-design-presets">
+										<?php foreach ( Themes::all() as $preset_slug => $preset ) : ?>
+											<?php $preset_values = Themes::values( $preset_slug ); ?>
+											<button type="button" class="localform-design-preset" data-preset="<?php echo esc_attr( (string) wp_json_encode( $preset_values ) ); ?>" title="<?php echo esc_attr( $preset['description'] ); ?>">
+												<span class="localform-design-preset-swatch" aria-hidden="true">
+													<span style="background: <?php echo esc_attr( $preset_values['background_color'] ); ?>">
+														<span style="background: <?php echo esc_attr( $preset_values['card_color'] ); ?>">
+															<span style="background: <?php echo esc_attr( $preset_values['primary_color'] ); ?>"></span>
+														</span>
+													</span>
+												</span>
+												<span class="localform-design-preset-label"><?php echo esc_html( $preset['label'] ); ?></span>
+											</button>
+										<?php endforeach; ?>
+									</div>
+									<p class="description"><?php esc_html_e( 'Fills in the settings below. Change any of them afterwards; nothing is locked to a preset.', 'localform' ); ?></p>
+								</div>
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Page', 'localform' ); ?></h3>
+									<label class="localform-toggle localform-design-logo-toggle" for="localform_show_logo">
+										<input type="checkbox" class="localform-switch-input" id="localform_show_logo" name="style_settings[show_logo]" value="1" <?php checked( $show_logo ); ?>>
+										<?php esc_html_e( 'Show site logo', 'localform' ); ?>
+									</label>
+									<label class="localform-toggle" for="localform_show_footer">
+										<input type="checkbox" class="localform-switch-input" id="localform_show_footer" name="style_settings[show_footer]" value="1" <?php checked( $show_footer ); ?>>
+										<?php esc_html_e( 'Show footer', 'localform' ); ?>
+									</label>
+									<p class="description"><?php esc_html_e( 'The logo comes from the site identity, the footer from LocalForm settings.', 'localform' ); ?></p>
+								</div>
+
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Colors', 'localform' ); ?></h3>
+									<div class="localform-design-colors">
+										<label class="localform-design-color-row" for="localform_primary_color">
+											<input type="color" name="style_settings[primary_color]" id="localform_primary_color" value="<?php echo esc_attr( $canvas_primary ); ?>">
+											<span><?php esc_html_e( 'Primary', 'localform' ); ?></span>
+										</label>
+										<label class="localform-design-color-row" for="localform_background_color">
+											<input type="color" name="style_settings[background_color]" id="localform_background_color" value="<?php echo esc_attr( $canvas_background ); ?>">
+											<span><?php esc_html_e( 'Background', 'localform' ); ?></span>
+										</label>
+										<label class="localform-design-color-row" for="localform_card_color">
+											<input type="color" name="style_settings[card_color]" id="localform_card_color" value="<?php echo esc_attr( $canvas_card ); ?>">
+											<span><?php esc_html_e( 'Card', 'localform' ); ?></span>
+										</label>
+										<label class="localform-design-color-row" for="localform_text_color">
+											<input type="color" name="style_settings[text_color]" id="localform_text_color" value="<?php echo esc_attr( $canvas_text ); ?>">
+											<span><?php esc_html_e( 'Text', 'localform' ); ?></span>
+										</label>
+									</div>
+									<p class="description">
+										<?php
+										printf(
+											/* translators: %s: link to the LocalForm settings screen, already wrapped in an anchor and reading "Settings". */
+											esc_html__( 'Starting colors for every form are set under %s.', 'localform' ),
+											sprintf(
+												'<a href="%1$s">%2$s</a>',
+												esc_url( admin_url( 'admin.php?page=localform-settings&section=appearance' ) ),
+												esc_html__( 'Settings', 'localform' )
+											)
+										);
+										?>
+									</p>
+								</div>
+
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Background image', 'localform' ); ?></h3>
+									<div class="localform-design-bg-wrap">
+										<input type="hidden" name="style_settings[background_image]" id="localform_background_image" value="<?php echo esc_attr( $canvas_bg_image ); ?>">
+										<div class="localform-design-bg-preview"<?php echo empty( $canvas_bg_image ) ? ' style="display:none"' : ''; ?>>
+											<img src="<?php echo esc_url( $canvas_bg_image ); ?>" alt="">
+										</div>
+										<div class="localform-design-bg-btns">
+											<button type="button" class="button button-small localform-select-bg-image"><?php esc_html_e( 'Choose image', 'localform' ); ?></button>
+											<button type="button" class="button button-small localform-remove-bg-image"<?php echo empty( $canvas_bg_image ) ? ' style="display:none"' : ''; ?>><?php esc_html_e( 'Remove', 'localform' ); ?></button>
+										</div>
+									</div>
+								</div>
+
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Typography', 'localform' ); ?></h3>
+									<div class="localform-design-typography">
+										<label class="localform-design-type-row" for="localform_font_family">
+											<span><?php esc_html_e( 'Font', 'localform' ); ?></span>
+											<select name="style_settings[font_family]" id="localform_font_family">
+												<option value="" <?php selected( ! isset( $style_settings['font_family'] ) ); ?>>
+													<?php
+													/* translators: %s: the font set under Settings > Appearance, e.g. "Inter". */
+													printf( esc_html__( 'Site default (%s)', 'localform' ), esc_html( Fonts::all()[ Frontend::typography( [], 'font_family' ) ]['label'] ?? '' ) );
+													?>
+												</option>
+												<?php foreach ( Fonts::all() as $font_slug => $font ) : ?>
+													<option value="<?php echo esc_attr( $font_slug ); ?>" <?php selected( $style_settings['font_family'] ?? '', $font_slug ); ?>><?php echo esc_html( $font['label'] ); ?></option>
+												<?php endforeach; ?>
+											</select>
+										</label>
+										<label class="localform-design-type-row" for="localform_font_size">
+											<span><?php esc_html_e( 'Size', 'localform' ); ?></span>
+											<select name="style_settings[font_size]" id="localform_font_size">
+											<?php $size_labels = [ 'sm' => __( 'Small', 'localform' ), 'md' => __( 'Medium', 'localform' ), 'lg' => __( 'Large', 'localform' ) ]; ?>
+											<option value="" <?php selected( ! isset( $style_settings['font_size'] ) ); ?>>
+												<?php
+												/* translators: %s: the size set under Settings > Appearance, e.g. "Medium". */
+												printf( esc_html__( 'Site default (%s)', 'localform' ), esc_html( $size_labels[ Frontend::typography( [], 'font_size' ) ] ?? '' ) );
+												?>
+											</option>
+											<?php foreach ( $size_labels as $size_slug => $size_label ) : ?>
+												<option value="<?php echo esc_attr( $size_slug ); ?>" <?php selected( $style_settings['font_size'] ?? '', $size_slug ); ?>><?php echo esc_html( $size_label ); ?></option>
+											<?php endforeach; ?>
+											</select>
+										</label>
+									</div>
+									<p class="description"><?php esc_html_e( 'Every font is served from this site. Choosing one never contacts a third party.', 'localform' ); ?></p>
+								</div>
+
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Shape', 'localform' ); ?></h3>
+									<div class="localform-design-typography">
+										<?php foreach ( [ 'corner_style' => __( 'Corners', 'localform' ), 'shadow' => __( 'Shadow', 'localform' ), 'width' => __( 'Width', 'localform' ) ] as $setting => $label ) : ?>
+											<label class="localform-design-type-row" for="localform_<?php echo esc_attr( $setting ); ?>">
+												<span><?php echo esc_html( $label ); ?></span>
+												<select name="style_settings[<?php echo esc_attr( $setting ); ?>]" id="localform_<?php echo esc_attr( $setting ); ?>" data-design-shape="<?php echo esc_attr( $setting ); ?>">
+													<?php
+													/*
+													 * An explicit "follow the site" rather than
+													 * only an implicit one. Without it every save
+													 * would record a choice - a select always
+													 * posts - and a form built today would stop
+													 * following Settings > Appearance tomorrow,
+													 * which is most of what that screen is for.
+													 * The empty value stores nothing: the
+													 * sanitizer keeps only known slugs.
+													 */
+													$site_choice = Styles::registries()[ $setting ][ Styles::site_default( $setting ) ]['label'] ?? '';
+													?>
+													<option value="" <?php selected( ! isset( $style_settings[ $setting ] ) ); ?>>
+														<?php
+														/* translators: %s: the name of the choice set under Settings > Appearance, e.g. "Rounded". */
+														printf( esc_html__( 'Site default (%s)', 'localform' ), esc_html( $site_choice ) );
+														?>
+													</option>
+													<?php foreach ( Styles::registries()[ $setting ] as $choice_slug => $choice ) : ?>
+														<option value="<?php echo esc_attr( $choice_slug ); ?>" <?php selected( $style_settings[ $setting ] ?? '', $choice_slug ); ?>><?php echo esc_html( $choice['label'] ); ?></option>
+													<?php endforeach; ?>
+												</select>
+											</label>
+										<?php endforeach; ?>
+									</div>
+								</div>
+
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Layout', 'localform' ); ?></h3>
+									<div class="localform-design-layouts">
+										<label class="localform-design-layout-row" for="localform_layout_site">
+											<input type="radio" name="style_settings[layout]" id="localform_layout_site" value="" <?php checked( ! isset( $style_settings['layout'] ) ); ?>>
+											<span>
+												<strong>
+													<?php
+													/* translators: %s: the layout set under Settings > Appearance, e.g. "Card". */
+													printf( esc_html__( 'Site default (%s)', 'localform' ), esc_html( Styles::layouts()[ Styles::site_default( 'layout' ) ]['label'] ?? '' ) );
+													?>
+												</strong>
+												<em><?php esc_html_e( 'Follows Settings - Appearance, including when that changes.', 'localform' ); ?></em>
+											</span>
+										</label>
+										<?php foreach ( Styles::layouts() as $layout_slug => $choice ) : ?>
+											<label class="localform-design-layout-row" for="localform_layout_<?php echo esc_attr( $layout_slug ); ?>">
+												<input type="radio" name="style_settings[layout]" id="localform_layout_<?php echo esc_attr( $layout_slug ); ?>" value="<?php echo esc_attr( $layout_slug ); ?>" <?php checked( $style_settings['layout'] ?? '', $layout_slug ); ?>>
+												<span>
+													<strong><?php echo esc_html( $choice['label'] ); ?></strong>
+													<em><?php echo esc_html( $choice['description'] ); ?></em>
+												</span>
+											</label>
+										<?php endforeach; ?>
+									</div>
+								</div>
+
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'CSS class', 'localform' ); ?></h3>
+									<input type="text" class="localform-design-css-class" name="style_settings[css_class]" id="localform_css_class" value="<?php echo esc_attr( $style_settings['css_class'] ?? '' ); ?>" placeholder="<?php esc_attr_e( 'my-form', 'localform' ); ?>">
+									<p class="description"><?php esc_html_e( 'Added to the form so a theme stylesheet can target this one. Separate several with spaces.', 'localform' ); ?></p>
+								</div>
+							</div>
+
+							<?php
+							/*
+							 * The same server-rendered preview the top bar's
+							 * eye opens, standing still beside the controls
+							 * rather than replacing the canvas. Colour, font
+							 * and size changes are applied to the frame as
+							 * they are picked; only a change of structure
+							 * needs the round trip that Refresh does.
+							 */
+							?>
+							<div class="localform-design-preview" id="localform-design-preview">
+								<div class="localform-preview-bar">
+									<div class="localform-preview-bar-text">
+										<h2><?php esc_html_e( 'Preview', 'localform' ); ?></h2>
+										<p><?php esc_html_e( 'What visitors see, including edits you have not saved.', 'localform' ); ?></p>
+									</div>
+									<div class="localform-preview-widths" role="group" aria-label="<?php esc_attr_e( 'Preview width', 'localform' ); ?>">
+										<button type="button" class="localform-preview-width is-active" data-width="desktop" aria-pressed="true"><?php esc_html_e( 'Desktop', 'localform' ); ?></button>
+										<button type="button" class="localform-preview-width" data-width="mobile" aria-pressed="false"><?php esc_html_e( 'Mobile', 'localform' ); ?></button>
+										<button type="button" class="button button-small localform-preview-refresh"><?php esc_html_e( 'Refresh', 'localform' ); ?></button>
+									</div>
+								</div>
+								<div class="localform-preview-notices" hidden></div>
+								<div class="localform-preview-stage">
+									<p class="localform-preview-status" role="status" hidden></p>
+									<iframe class="localform-preview-frame" title="<?php esc_attr_e( 'Form preview', 'localform' ); ?>" hidden></iframe>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<?php
 				if ( $include_responses ) {
 					self::render_responses_tab( $form, $form_id );
 				}
@@ -1115,6 +1373,16 @@ class Admin {
 							<p>
 								<label for="localform_success_message"><?php esc_html_e( 'Success message', 'localform' ); ?></label>
 								<textarea name="success_message" id="localform_success_message" data-richtext="1" rows="3" placeholder="<?php esc_attr_e( 'Message shown after successful submission', 'localform' ); ?>"><?php echo esc_textarea( $success_message ); ?></textarea>
+							</p>
+							<?php
+							// The placeholder is the label this form would use if the box
+							// stayed empty - the one set under Settings - so "follows the
+							// site" is readable without leaving the form.
+							?>
+							<p>
+								<label for="localform_form_submit_label"><?php esc_html_e( 'Submit button label', 'localform' ); ?></label>
+								<input type="text" name="submit_label" id="localform_form_submit_label" value="<?php echo esc_attr( $submit_label ); ?>" placeholder="<?php echo esc_attr( Settings::get_submit_label() ); ?>">
+								<span class="description"><?php esc_html_e( 'What this form\'s button says. Leave it empty to follow the label set under LocalForm - Settings.', 'localform' ); ?></span>
 							</p>
 							<p class="localform-advanced-setting">
 								<label for="localform_webhook_url"><?php esc_html_e( 'Webhook URL', 'localform' ); ?></label>
@@ -1190,10 +1458,10 @@ class Admin {
 								<?php $_assignable = Capabilities::assignable_roles(); ?>
 								<?php if ( $_assignable ) : ?>
 									<ul class="localform-access-role-list">
-										<?php foreach ( $_assignable as $slug => $name ) : ?>
+										<?php foreach ( $_assignable as $role_slug => $name ) : ?>
 											<li>
-												<label for="localform_access_role_<?php echo esc_attr( $slug ); ?>">
-													<input type="checkbox" id="localform_access_role_<?php echo esc_attr( $slug ); ?>" name="access_roles[]" value="<?php echo esc_attr( $slug ); ?>" <?php checked( in_array( $slug, $access_roles, true ) ); ?>>
+												<label for="localform_access_role_<?php echo esc_attr( $role_slug ); ?>">
+													<input type="checkbox" id="localform_access_role_<?php echo esc_attr( $role_slug ); ?>" name="access_roles[]" value="<?php echo esc_attr( $role_slug ); ?>" <?php checked( in_array( $role_slug, $access_roles, true ) ); ?>>
 													<?php echo esc_html( $name ); ?>
 												</label>
 											</li>
@@ -1557,6 +1825,17 @@ class Admin {
 				'rating_min'  => 1,
 				'rating_max'  => 5,
 				'rating_style' => 'numbers',
+				'matrix_rows'        => [],
+				'allocation_total'   => Matrix::DEFAULT_TOTAL,
+				'allocation_unit'    => '',
+				'slider_step'        => 1,
+				'slider_min_label'   => '',
+				'slider_max_label'   => '',
+				'likert_scale'       => Likert::DEFAULT_SCALE,
+				'likert_points'      => Likert::DEFAULT_POINTS,
+				'likert_labels'      => [],
+				'likert_na'          => false,
+				'matrix_require_all' => true,
 				'date_range_both_required' => true,
 				'quiz_answers'  => [],
 				'quiz_points'   => 1,
@@ -1668,9 +1947,9 @@ class Admin {
 						</div>
 					<?php endif; ?>
 
-					<?php if ( in_array( $field['type'], [ 'dropdown', 'checkbox', 'radio' ], true ) ) : ?>
+					<?php if ( in_array( $field['type'], [ 'dropdown', 'checkbox', 'radio', 'grid', 'checkbox_grid' ], true ) ) : ?>
 						<div class="localform-field-options">
-							<label><?php esc_html_e( 'Options', 'localform' ); ?></label>
+							<label><?php echo esc_html( in_array( $field['type'], [ 'grid', 'checkbox_grid' ], true ) ? __( 'Columns', 'localform' ) : __( 'Options', 'localform' ) ); ?></label>
 							<div class="localform-options-list">
 								<?php foreach ( array_values( (array) $field['options'] ) as $option_index => $option ) : ?>
 									<div class="localform-option-row">
@@ -1701,7 +1980,7 @@ class Admin {
 					<?php endif; ?>
 
 					<?php if ( 'rating' === $field['type'] ) : ?>
-						<div class="localform-field-row localform-field-row--rating">
+						<div class="localform-field-row localform-field-row--rating<?php echo 'nps' === ( $field['rating_style'] ?? '' ) ? ' is-nps' : ''; ?>">
 							<label><?php esc_html_e( 'Rating scale', 'localform' ); ?></label>
 							<div class="localform-range-inputs">
 								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][rating_min]" value="<?php echo esc_attr( (string) ( $field['rating_min'] ?? 1 ) ); ?>" min="0" max="9" step="1">
@@ -1711,7 +1990,40 @@ class Admin {
 							<select name="fields[<?php echo esc_attr( $field['id'] ); ?>][rating_style]" aria-label="<?php esc_attr_e( 'Rating style', 'localform' ); ?>">
 								<option value="numbers" <?php selected( $field['rating_style'] ?? 'numbers', 'numbers' ); ?>><?php esc_html_e( 'Numbers', 'localform' ); ?></option>
 								<option value="stars" <?php selected( $field['rating_style'] ?? 'numbers', 'stars' ); ?>><?php esc_html_e( 'Stars', 'localform' ); ?></option>
+								<option value="nps" <?php selected( $field['rating_style'] ?? 'numbers', 'nps' ); ?>><?php esc_html_e( 'Net Promoter Score', 'localform' ); ?></option>
 							</select>
+							<?php // Drawn by the builder script: what the scale will look like to whoever answers it. ?>
+							<div class="localform-rating-preview" aria-hidden="true"></div>
+						</div>
+					<?php endif; ?>
+
+					<?php if ( Matrix::is_matrix( (string) $field['type'] ) ) : ?>
+						<?php self::render_admin_field_matrix( $field ); ?>
+					<?php endif; ?>
+
+					<?php if ( 'allocation' === $field['type'] ) : ?>
+						<div class="localform-field-row localform-field-row--allocation">
+							<label for="localform-allocation-total-<?php echo esc_attr( $field['id'] ); ?>"><?php esc_html_e( 'Total to share out', 'localform' ); ?></label>
+							<input type="number" class="localform-allocation-total" id="localform-allocation-total-<?php echo esc_attr( $field['id'] ); ?>" name="fields[<?php echo esc_attr( $field['id'] ); ?>][allocation_total]" value="<?php echo esc_attr( (string) ( $field['allocation_total'] ?? Matrix::DEFAULT_TOTAL ) ); ?>" min="1" step="1">
+							<input type="text" class="localform-allocation-unit" name="fields[<?php echo esc_attr( $field['id'] ); ?>][allocation_unit]" value="<?php echo esc_attr( (string) ( $field['allocation_unit'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Unit (optional)', 'localform' ); ?>">
+						</div>
+					<?php endif; ?>
+
+					<?php if ( 'slider' === $field['type'] ) : ?>
+						<div class="localform-field-row localform-field-row--slider">
+							<label><?php esc_html_e( 'Slider', 'localform' ); ?></label>
+							<div class="localform-range-inputs">
+								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][min_value]" value="<?php echo esc_attr( (string) ( $field['min_value'] ?? 0 ) ); ?>" placeholder="<?php esc_attr_e( 'Min', 'localform' ); ?>" step="any" aria-label="<?php esc_attr_e( 'Lowest value', 'localform' ); ?>">
+								<span class="localform-range-sep">–</span>
+								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][max_value]" value="<?php echo esc_attr( (string) ( $field['max_value'] ?? 100 ) ); ?>" placeholder="<?php esc_attr_e( 'Max', 'localform' ); ?>" step="any" aria-label="<?php esc_attr_e( 'Highest value', 'localform' ); ?>">
+								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][slider_step]" value="<?php echo esc_attr( (string) ( $field['slider_step'] ?? 1 ) ); ?>" min="0" step="any" aria-label="<?php esc_attr_e( 'Step', 'localform' ); ?>" placeholder="<?php esc_attr_e( 'Step', 'localform' ); ?>">
+							</div>
+							<div class="localform-range-inputs">
+								<input type="text" name="fields[<?php echo esc_attr( $field['id'] ); ?>][slider_min_label]" value="<?php echo esc_attr( (string) ( $field['slider_min_label'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Label at the low end (optional)', 'localform' ); ?>">
+								<input type="text" name="fields[<?php echo esc_attr( $field['id'] ); ?>][slider_max_label]" value="<?php echo esc_attr( (string) ( $field['slider_max_label'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Label at the high end (optional)', 'localform' ); ?>">
+							</div>
+							<?php // Drawn by the builder script: the track as it will be dragged. ?>
+							<div class="localform-slider-preview" aria-hidden="true"></div>
 						</div>
 					<?php endif; ?>
 
@@ -1761,6 +2073,157 @@ class Admin {
 		</div>
 		<?php
 		echo ob_get_clean(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- buffered markup above is built entirely from esc_*()'d values.
+	}
+
+	/**
+	 * The statements of one matrix question, and - on a Likert - the scale they
+	 * are answered on. A grid takes its columns from the options editor above
+	 * instead, the same editor every other choice question uses.
+	 *
+	 * The statement rows carry a hidden id alongside their wording, and that
+	 * id is the whole point: it is what answers are stored against, so
+	 * rewording a statement keeps the answers already collected attached to
+	 * it. A row added in the builder posts an empty id and is given one on
+	 * save.
+	 *
+	 * What is rendered here is the question's data: the statements, the scale
+	 * it is asked on, and the two toggles. The grid *around* them - the column
+	 * headings and the answer dots that make this look like the question it
+	 * will become - is drawn by the builder script over this markup, because
+	 * how many columns there are follows from the scale and changes as it is
+	 * chosen. Without the script the inputs still stand on their own and still
+	 * save, which is why the custom labels are stored in a hidden list here
+	 * rather than only existing as the headings the script draws.
+	 *
+	 * @param array $field The field definition, already defaulted.
+	 */
+	public static function render_admin_field_matrix( array $field ): void {
+		$rows        = Matrix::rows( $field );
+		$scale       = (string) ( $field['likert_scale'] ?? Likert::DEFAULT_SCALE );
+		$is_custom   = 'custom' === $scale;
+		$custom      = array_values( array_map( 'strval', (array) ( $field['likert_labels'] ?? [] ) ) );
+		$type        = (string) $field['type'];
+		$is_likert   = Likert::TYPE === $type;
+		$lists_items = in_array( $type, [ 'ranking', 'allocation' ], true );
+
+		$has_rows = (bool) $rows;
+
+		// An unsaved question starts with somewhere to type, not with an empty
+		// list and a button to press first.
+		if ( ! $rows ) {
+			$rows = [
+				[ 'id' => '', 'label' => '' ],
+				[ 'id' => '', 'label' => '' ],
+				[ 'id' => '', 'label' => '' ],
+			];
+		}
+		?>
+		<div class="localform-field-matrix<?php echo $is_custom ? ' is-custom-scale' : ''; ?><?php echo $has_rows ? '' : ' has-no-statements'; ?>" data-matrix-type="<?php echo esc_attr( $type ); ?>">
+			<label>
+				<?php
+				echo esc_html(
+					$lists_items
+						? __( 'Items', 'localform' )
+						: __( 'Statements', 'localform' )
+				);
+				?>
+			</label>
+
+			<?php if ( $is_likert ) : ?>
+			<div class="localform-field-row localform-field-row--likert-scale">
+				<label for="localform-likert-scale-<?php echo esc_attr( $field['id'] ); ?>"><?php esc_html_e( 'Scale', 'localform' ); ?></label>
+				<select id="localform-likert-scale-<?php echo esc_attr( $field['id'] ); ?>" name="fields[<?php echo esc_attr( $field['id'] ); ?>][likert_scale]" class="localform-likert-scale-select">
+					<?php foreach ( Likert::presets() as $slug => $preset ) : ?>
+						<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $scale, $slug ); ?>><?php echo esc_html( (string) $preset['label'] ); ?></option>
+					<?php endforeach; ?>
+					<option value="custom" <?php selected( $scale, 'custom' ); ?>><?php esc_html_e( 'Custom', 'localform' ); ?></option>
+				</select>
+				<select name="fields[<?php echo esc_attr( $field['id'] ); ?>][likert_points]" class="localform-likert-points-select" aria-label="<?php esc_attr_e( 'Points on the scale', 'localform' ); ?>">
+					<?php foreach ( Likert::preset_widths() as $width ) : ?>
+						<option value="<?php echo esc_attr( (string) $width ); ?>" <?php selected( (int) ( $field['likert_points'] ?? Likert::DEFAULT_POINTS ), $width ); ?>>
+							<?php
+							printf(
+								/* translators: %d: number of points on a Likert scale. */
+								esc_html( _n( '%d point', '%d points', $width, 'localform' ) ),
+								(int) $width
+							);
+							?>
+						</option>
+					<?php endforeach; ?>
+				</select>
+			</div>
+			<?php endif; ?>
+
+			<div class="localform-matrix-grid">
+				<div class="localform-matrix-head"></div>
+				<div class="localform-matrix-rows">
+					<?php foreach ( $rows as $row ) : ?>
+						<div class="localform-option-row localform-matrix-row">
+							<input type="hidden" name="fields[<?php echo esc_attr( $field['id'] ); ?>][matrix_rows][id][]" value="<?php echo esc_attr( (string) $row['id'] ); ?>">
+							<input type="text" name="fields[<?php echo esc_attr( $field['id'] ); ?>][matrix_rows][label][]" value="<?php echo esc_attr( (string) $row['label'] ); ?>" placeholder="<?php echo esc_attr( $lists_items ? __( 'Item', 'localform' ) : __( 'Statement', 'localform' ) ); ?>">
+							<button type="button" class="localform-remove-matrix-row"><span class="dashicons dashicons-no-alt"></span></button>
+						</div>
+					<?php endforeach; ?>
+				</div>
+			</div>
+
+			<button type="button" class="button localform-add-matrix-row"><?php echo esc_html( $lists_items ? __( 'Add item', 'localform' ) : __( 'Add statement', 'localform' ) ); ?></button>
+
+			<?php
+			/*
+			 * A grid with no statements has nothing to answer, so the form
+			 * leaves it off rather than printing a heading with a blank under
+			 * it. Said here, on the card, because the alternative is finding
+			 * out from the published form that a question is missing.
+			 */
+			?>
+			<p class="localform-matrix-empty-note">
+				<?php
+				echo esc_html(
+					$lists_items
+						? __( 'Add an item, or this question is left off the form.', 'localform' )
+						: __( 'Add a statement, or this question is left off the form.', 'localform' )
+				);
+				?>
+			</p>
+
+			<?php if ( $is_likert ) : ?>
+			<?php
+			/*
+			 * The custom scale is written into the column headings above, which
+			 * only exist once the builder script has drawn them. This list is
+			 * where those labels live until then - and where they stay while a
+			 * preset is selected, so that switching to a preset and saving does
+			 * not throw away a custom scale that was typed out earlier.
+			 */
+			?>
+			<div class="localform-likert-custom-store" hidden>
+				<?php foreach ( $custom as $label ) : ?>
+					<input type="hidden" name="fields[<?php echo esc_attr( $field['id'] ); ?>][likert_labels][]" value="<?php echo esc_attr( $label ); ?>">
+				<?php endforeach; ?>
+			</div>
+
+			<label class="localform-required-toggle">
+				<input type="checkbox" class="localform-switch-input localform-likert-na-input" name="fields[<?php echo esc_attr( $field['id'] ); ?>][likert_na]" value="1" <?php checked( ! empty( $field['likert_na'] ) ); ?>>
+				<span><?php esc_html_e( 'Offer a "Not applicable" column', 'localform' ); ?></span>
+			</label>
+			<?php endif; ?>
+
+			<label class="localform-required-toggle">
+				<?php
+				/*
+				 * This one defaults to on, so the box has to post something
+				 * when it is unticked - an unticked checkbox posts nothing at
+				 * all, and a definition that does not mention the key means
+				 * "no opinion, use the default", which is on.
+				 */
+				?>
+				<input type="hidden" name="fields[<?php echo esc_attr( $field['id'] ); ?>][matrix_require_all]" value="0">
+				<input type="checkbox" class="localform-switch-input" name="fields[<?php echo esc_attr( $field['id'] ); ?>][matrix_require_all]" value="1" <?php checked( ! isset( $field['matrix_require_all'] ) || $field['matrix_require_all'] ); ?>>
+				<span><?php echo esc_html( $lists_items ? __( 'Require an answer to every item', 'localform' ) : __( 'Require an answer to every statement', 'localform' ) ); ?></span>
+			</label>
+		</div>
+		<?php
 	}
 
 	/**
@@ -2418,6 +2881,102 @@ class Admin {
 									</span>
 								</div>
 							<?php endforeach; ?>
+						</div>
+					<?php elseif ( 'nps' === $field['kind'] && isset( $field['score'] ) ) : ?>
+						<div class="localform-summary-stats">
+							<div class="localform-summary-stat">
+								<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $field['score'] ) ); ?></span>
+								<span class="localform-summary-stat-label"><?php esc_html_e( 'Net Promoter Score', 'localform' ); ?></span>
+							</div>
+							<div class="localform-summary-stat">
+								<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $field['promoters'] ) ); ?></span>
+								<span class="localform-summary-stat-label"><?php esc_html_e( 'Promoters (9-10)', 'localform' ); ?></span>
+							</div>
+							<div class="localform-summary-stat">
+								<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $field['passives'] ) ); ?></span>
+								<span class="localform-summary-stat-label"><?php esc_html_e( 'Passives (7-8)', 'localform' ); ?></span>
+							</div>
+							<div class="localform-summary-stat">
+								<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $field['detractors'] ) ); ?></span>
+								<span class="localform-summary-stat-label"><?php esc_html_e( 'Detractors (0-6)', 'localform' ); ?></span>
+							</div>
+						</div>
+						<?php $max = max( 1, ...array_values( $field['counts'] ?: [ 0 ] ) ); ?>
+						<div class="localform-summary-bars">
+							<?php foreach ( $field['counts'] as $score => $count ) : ?>
+								<?php $pct = $field['answered'] > 0 ? round( 100 * $count / $field['answered'] ) : 0; ?>
+								<div class="localform-summary-bar-row">
+									<span class="localform-summary-bar-label"><?php echo esc_html( (string) $score ); ?></span>
+									<span class="localform-summary-bar-track">
+										<span class="localform-summary-bar" style="width: <?php echo esc_attr( (string) round( 100 * $count / $max ) ); ?>%;"></span>
+									</span>
+									<span class="localform-summary-bar-count">
+										<?php
+										echo esc_html(
+											sprintf(
+												/* translators: 1: answer count, 2: percentage of answers. */
+												__( '%1$s (%2$s%%)', 'localform' ),
+												number_format_i18n( $count ),
+												number_format_i18n( $pct )
+											)
+										);
+										?>
+									</span>
+								</div>
+							<?php endforeach; ?>
+						</div>
+					<?php elseif ( 'matrix' === $field['kind'] ) : ?>
+						<?php if ( isset( $field['avg'] ) ) : ?>
+							<div class="localform-summary-stats">
+								<div class="localform-summary-stat">
+									<span class="localform-summary-stat-value"><?php echo esc_html( number_format_i18n( $field['avg'], 1 ) ); ?></span>
+									<span class="localform-summary-stat-label"><?php esc_html_e( 'Average across all statements', 'localform' ); ?></span>
+								</div>
+							</div>
+						<?php endif; ?>
+						<?php
+						// A grid is read across as well as down, so it is
+						// reported as one: a row per statement, a column per
+						// answer, and - where the answers are a scale rather
+						// than a set of choices - the mean where the eye ends up.
+						$has_na  = (bool) array_filter( array_map( fn( $statement ) => ! empty( $statement['na'] ), (array) $field['rows'] ) );
+						$has_avg = (bool) array_filter( array_map( fn( $statement ) => array_key_exists( 'avg', $statement ), (array) $field['rows'] ) );
+						?>
+						<div class="localform-summary-matrix-wrap">
+							<table class="localform-summary-matrix">
+								<thead>
+									<tr>
+										<td></td>
+										<?php foreach ( (array) $field['labels'] as $point_label ) : ?>
+											<th scope="col"><?php echo esc_html( (string) $point_label ); ?></th>
+										<?php endforeach; ?>
+										<?php if ( $has_na ) : ?>
+											<th scope="col"><?php esc_html_e( 'N/A', 'localform' ); ?></th>
+										<?php endif; ?>
+										<?php if ( $has_avg ) : ?>
+											<th scope="col"><?php esc_html_e( 'Average', 'localform' ); ?></th>
+										<?php endif; ?>
+									</tr>
+								</thead>
+								<tbody>
+									<?php foreach ( (array) $field['rows'] as $statement ) : ?>
+										<tr>
+											<th scope="row"><?php echo esc_html( (string) $statement['label'] ); ?></th>
+											<?php foreach ( (array) $statement['counts'] as $count ) : ?>
+												<td><?php echo esc_html( number_format_i18n( (int) $count ) ); ?></td>
+											<?php endforeach; ?>
+											<?php if ( $has_na ) : ?>
+												<td><?php echo esc_html( number_format_i18n( (int) ( $statement['na'] ?? 0 ) ) ); ?></td>
+											<?php endif; ?>
+											<?php if ( $has_avg ) : ?>
+												<td class="localform-summary-matrix-avg">
+													<?php echo isset( $statement['avg'] ) ? esc_html( number_format_i18n( (float) $statement['avg'], 1 ) ) : '&mdash;'; ?>
+												</td>
+											<?php endif; ?>
+										</tr>
+									<?php endforeach; ?>
+								</tbody>
+							</table>
 						</div>
 					<?php elseif ( 'text' === $field['kind'] && ! empty( $field['samples'] ) ) : ?>
 						<ul class="localform-summary-samples">
@@ -3444,7 +4003,7 @@ class Admin {
 							<input type="checkbox" class="localform-switch-input" id="localform_footer_enabled" name="localform_settings[footer_enabled]" value="1" <?php checked( $footer_enabled ); ?>>
 							<?php esc_html_e( 'Show footer on all forms by default', 'localform' ); ?>
 						</label>
-						<span class="description"><?php esc_html_e( 'Can be overridden per form via the Design panel.', 'localform' ); ?></span>
+						<span class="description"><?php esc_html_e( 'Can be overridden per form on the form\'s Design tab.', 'localform' ); ?></span>
 					</p>
 					<p>
 						<label for="localform_footer_text"><?php esc_html_e( 'Footer Content', 'localform' ); ?></label>
@@ -4066,6 +4625,7 @@ class Admin {
 			'slug'              => $post['slug'] ?? '',
 			'fields'            => $fields,
 			'success_message'   => $post['success_message'] ?? '',
+			'submit_label'      => $post['submit_label'] ?? '',
 			'webhook_url'       => $post['webhook_url'] ?? '',
 			'save_submissions'  => ! empty( $post['save_submissions'] ),
 			'use_theme_style'   => ! empty( $post['use_theme_style'] ),
@@ -4102,6 +4662,44 @@ class Admin {
 		];
 
 		return $data;
+	}
+
+	/**
+	 * Whether to point this user at the Design tab from the button the Design
+	 * popover used to hang off.
+	 *
+	 * Only on a form that already exists. Somebody building their first form
+	 * has no old location to be told about, and a pointer to a tab they can
+	 * see would be one more thing to read past on the busiest screen in the
+	 * plugin. Once dismissed it is gone for that user for good.
+	 *
+	 * @param bool $has_saved_form Whether the builder is editing a saved form.
+	 */
+	private static function show_design_moved_hint( bool $has_saved_form ): bool {
+		if ( ! $has_saved_form ) {
+			return false;
+		}
+
+		return ! get_user_meta( get_current_user_id(), self::DESIGN_HINT_META, true );
+	}
+
+	/**
+	 * Remembers that this user has met the Design tab.
+	 *
+	 * Over AJAX rather than a link, because the pointer is shown on the
+	 * builder: a round trip through admin-post.php would throw away whatever
+	 * the person had typed into the form behind it.
+	 */
+	public static function dismiss_design_hint(): void {
+		if ( ! Capabilities::can_manage() ) {
+			wp_send_json_error( [ 'message' => __( 'Unauthorized.', 'localform' ) ], 403 );
+		}
+
+		check_ajax_referer( 'localform_dismiss_design_hint', 'nonce' );
+
+		update_user_meta( get_current_user_id(), self::DESIGN_HINT_META, 1 );
+
+		wp_send_json_success();
 	}
 
 	/**
@@ -4645,6 +5243,12 @@ function localform_admin_field_label( string $type ): string {
 		'date'        => __( 'Date', 'localform' ),
 		'date_range'  => __( 'Date Range', 'localform' ),
 		'rating'      => __( 'Rating', 'localform' ),
+		'likert'      => __( 'Likert Scale', 'localform' ),
+		'grid'        => __( 'Choice Grid', 'localform' ),
+		'checkbox_grid' => __( 'Checkbox Grid', 'localform' ),
+		'ranking'     => __( 'Ranking', 'localform' ),
+		'allocation'  => __( 'Points Allocation', 'localform' ),
+		'slider'      => __( 'Slider', 'localform' ),
 		'textarea'    => __( 'Textarea', 'localform' ),
 		'text_block'  => __( 'Text Block', 'localform' ),
 		'image_block' => __( 'Image Block', 'localform' ),

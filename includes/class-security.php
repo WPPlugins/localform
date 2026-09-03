@@ -427,6 +427,27 @@ class Security {
 				'rows'             => true,
 				'maxlength'        => true,
 			],
+			// A question asking the same thing about several statements is a
+			// table, and core's Likert grid renders one - a matrix from an
+			// add-on has the same vocabulary available to it.
+			'table'    => [
+				'class'            => true,
+				'id'               => true,
+				'aria-labelledby'  => true,
+				'aria-describedby' => true,
+			],
+			'thead'    => [],
+			'tbody'    => [],
+			'tr'       => [ 'class' => true ],
+			'th'       => [
+				'class' => true,
+				'id'    => true,
+				'scope' => true,
+			],
+			'td'       => [
+				'class' => true,
+				'id'    => true,
+			],
 		];
 	}
 

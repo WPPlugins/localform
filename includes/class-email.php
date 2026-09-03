@@ -442,6 +442,12 @@ class Email {
 			return $display;
 		}
 
+		// A grid names its statements, or the email prints a row of numbers
+		// with nothing saying what each of them was an answer to.
+		if ( is_array( $field ) && Matrix::is_matrix( (string) ( $field['type'] ?? '' ) ) ) {
+			return Matrix::format_value( $value, $field );
+		}
+
 		return is_array( $value ) ? implode( ', ', $value ) : (string) $value;
 	}
 

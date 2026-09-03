@@ -333,6 +333,7 @@ class Promotion {
 			__( 'Multiple event dates', 'localform' ) => __( 'One form for an event that runs on several dates, and a question asking who comes when.', 'localform' ),
 			__( 'Multiple event prices', 'localform' ) => __( 'Labelled rates next to the standard price - adults, students, members.', 'localform' ),
 			__( 'Attendance lists', 'localform' ) => __( 'One sheet per event date, each holding that session\'s registrants and a column to tick them off on the day.', 'localform' ),
+			__( 'Insights', 'localform' ) => __( 'One screen counting every form together: what came in this period against the one before it, which forms are being answered, and which day of the week people fill them in on.', 'localform' ),
 			__( 'Scheduled exports', 'localform' ) => __( 'A form\'s responses emailed to the people who need them every day, week or month - no login here required.', 'localform' ),
 			__( 'File upload', 'localform' ) => __( 'A question that accepts a document or an image.', 'localform' ),
 			__( 'Yes / No field', 'localform' ) => __( 'A single switch, for the one-question opt-ins a checkbox covers awkwardly.', 'localform' ),
@@ -373,7 +374,7 @@ class Promotion {
 			[
 				'job'  => __( 'Getting the answers where you need them', 'localform' ),
 				'free' => __( 'A summary per question, CSV and XLSX export, an email per submission, and a webhook posting to Zapier, Make, n8n or Power Automate.', 'localform' ),
-				'pro'  => __( 'Responses emailed on a schedule to people with no login here, and whoever ticked your newsletter box added to Flexmail, Brevo, MailerLite or Mailchimp.', 'localform' ),
+				'pro'  => __( 'Responses emailed on a schedule to people with no login here, whoever ticked your newsletter box added to Flexmail, Brevo, MailerLite or Mailchimp, and one screen counting every form together rather than one at a time.', 'localform' ),
 			],
 			[
 				'job'  => __( 'Putting the form on your site', 'localform' ),

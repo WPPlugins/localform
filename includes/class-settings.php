@@ -60,6 +60,14 @@ class Settings {
 			'localform_appearance_section'
 		);
 
+		add_settings_field(
+			'localform_default_style',
+			__( 'Default Form Style', 'localform' ),
+			[ self::class, 'render_default_style_field' ],
+			'localform-settings',
+			'localform_appearance_section'
+		);
+
 		add_settings_section( 'localform_footer_section', __( 'Form Footer', 'localform' ), '__return_empty_string', 'localform-settings' );
 
 		add_settings_field(
@@ -166,6 +174,64 @@ class Settings {
 		<?php
 	}
 
+	/**
+	 * The rest of the look a new form starts from: typography and shape.
+	 *
+	 * The colors above have their own field because they are pickers; these
+	 * are all the same shape of control, so they are one row of selects built
+	 * from the registries that own them. A choice added to Fonts or Styles
+	 * appears here without this method changing.
+	 */
+	public static function render_default_style_field(): void {
+		$style = self::get_default_style();
+
+		$choices = [
+			'font_family'  => [
+				'label'   => __( 'Font', 'localform' ),
+				'options' => wp_list_pluck( Fonts::all(), 'label' ),
+			],
+			'font_size'    => [
+				'label'   => __( 'Size', 'localform' ),
+				'options' => [
+					'sm' => __( 'Small', 'localform' ),
+					'md' => __( 'Medium', 'localform' ),
+					'lg' => __( 'Large', 'localform' ),
+				],
+			],
+			'corner_style' => [
+				'label'   => __( 'Corners', 'localform' ),
+				'options' => wp_list_pluck( Styles::corner_styles(), 'label' ),
+			],
+			'shadow'       => [
+				'label'   => __( 'Shadow', 'localform' ),
+				'options' => wp_list_pluck( Styles::shadows(), 'label' ),
+			],
+			'width'        => [
+				'label'   => __( 'Width', 'localform' ),
+				'options' => wp_list_pluck( Styles::widths(), 'label' ),
+			],
+			'layout'       => [
+				'label'   => __( 'Layout', 'localform' ),
+				'options' => wp_list_pluck( Styles::layouts(), 'label' ),
+			],
+		];
+		?>
+		<div style="display: flex; gap: 24px; flex-wrap: wrap;">
+			<?php foreach ( $choices as $setting => $choice ) : ?>
+				<label for="localform_default_<?php echo esc_attr( $setting ); ?>" style="display: flex; align-items: center; gap: 8px;">
+					<?php echo esc_html( $choice['label'] ); ?>
+					<select id="localform_default_<?php echo esc_attr( $setting ); ?>" name="localform_settings[default_style][<?php echo esc_attr( $setting ); ?>]">
+						<?php foreach ( $choice['options'] as $slug => $label ) : ?>
+							<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $style[ $setting ], $slug ); ?>><?php echo esc_html( $label ); ?></option>
+						<?php endforeach; ?>
+					</select>
+				</label>
+			<?php endforeach; ?>
+		</div>
+		<p class="description"><?php esc_html_e( 'What a form looks like before it chooses for itself. A form\'s own Design tab overrides every one of these.', 'localform' ); ?></p>
+		<?php
+	}
+
 	public static function render_enable_honeypot_field(): void {
 		$settings = self::get_settings();
 		?>
@@ -213,7 +279,7 @@ class Settings {
 			<input type="checkbox" id="localform_footer_enabled" name="localform_settings[footer_enabled]" value="1" <?php checked( $enabled ); ?>>
 			<?php esc_html_e( 'Show footer on all forms by default', 'localform' ); ?>
 		</label>
-		<p class="description"><?php esc_html_e( 'Can be overridden per form via the Design panel.', 'localform' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Can be overridden per form on the form\'s Design tab.', 'localform' ); ?></p>
 		<?php
 	}
 
@@ -262,6 +328,18 @@ class Settings {
 			foreach ( self::default_colors() as $key => $fallback ) {
 				$existing['default_colors'][ $key ] = sanitize_hex_color( $input['default_colors'][ $key ] ?? '' ) ?: $fallback;
 			}
+			// Each choice is validated against the registry that owns it, so
+			// nothing this screen stores can be a value the renderers do not
+			// already know. An unrecognised one falls back to the plugin's own
+			// answer rather than being kept and dropped again at render time.
+			$existing['default_style'] = [];
+			foreach ( self::default_style_vocabulary() as $setting => $allowed ) {
+				$choice                                = $input['default_style'][ $setting ] ?? '';
+				$existing['default_style'][ $setting ] = in_array( $choice, $allowed, true )
+					? $choice
+					: self::shipped_default_style()[ $setting ];
+			}
+
 			$existing['footer_enabled'] = ! empty( $input['footer_enabled'] ) ? 1 : 0;
 			$existing['footer_text']    = wp_kses_post( $input['footer_text'] ?? '' );
 			return $existing;
@@ -491,13 +569,88 @@ class Settings {
 		return wp_parse_args( $settings, apply_filters( 'localform_default_settings', [] ) );
 	}
 
-	private static function default_colors(): array {
+	/**
+	 * The palette the plugin ships with, before any site or form has an
+	 * opinion about it.
+	 *
+	 * These four are also written into `:root` in public.css, alongside a
+	 * border, two quieter text shades and a hover primary that were picked by
+	 * hand to sit with them. Frontend::form_css() reads this to tell whether a
+	 * form is still on that palette - if it is, those hand-picked companions
+	 * are already right and it leaves them alone rather than computing its own.
+	 * Keep the two in step: changing a value here without changing public.css
+	 * would make every form derive a replacement for a companion that no
+	 * longer matches it.
+	 */
+	public static function default_colors(): array {
 		return [
 			'primary_color'    => '#6264a7',
 			'background_color' => '#f3f2f1',
 			'card_color'       => '#ffffff',
 			'text_color'       => '#242424',
 		];
+	}
+
+	/**
+	 * The look a form starts from before it chooses anything: the site's own
+	 * defaults where it has set them, the plugin's where it has not.
+	 *
+	 * Everything on the Design tab that is a named choice rather than a color
+	 * - the two typography settings, and the four in Styles. Colors have their
+	 * own pair of methods above because they are hex values with a different
+	 * sanitizer; this is the same idea for the rest.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function get_default_style(): array {
+		$settings = self::get_settings();
+		$saved    = isset( $settings['default_style'] ) ? (array) $settings['default_style'] : [];
+
+		$style = [];
+		foreach ( self::default_style_vocabulary() as $setting => $allowed ) {
+			$choice           = $saved[ $setting ] ?? '';
+			$style[ $setting ] = in_array( $choice, $allowed, true )
+				? (string) $choice
+				: self::shipped_default_style()[ $setting ];
+		}
+
+		return $style;
+	}
+
+	/**
+	 * What each of those settings accepts, read from the registries that own
+	 * them rather than listed again here - so a font or a corner style added
+	 * later becomes settable site-wide without this file changing.
+	 *
+	 * @return array<string, string[]>
+	 */
+	private static function default_style_vocabulary(): array {
+		$vocabulary = [
+			'font_family' => Fonts::allowed_slugs(),
+			'font_size'   => [ 'sm', 'md', 'lg' ],
+		];
+
+		foreach ( array_keys( Styles::registries() ) as $setting ) {
+			$vocabulary[ $setting ] = Styles::allowed( $setting );
+		}
+
+		return $vocabulary;
+	}
+
+	/**
+	 * The plugin's own answer for each, which is what a site gets before it
+	 * touches this screen.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function shipped_default_style(): array {
+		return array_merge(
+			[
+				'font_family' => 'system',
+				'font_size'   => 'md',
+			],
+			Styles::DEFAULTS
+		);
 	}
 
 	public static function get_default_colors(): array {

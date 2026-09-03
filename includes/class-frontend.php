@@ -83,7 +83,11 @@ class Frontend {
 				'poll_attempts' => 30,
 				'submitting'    => __( 'Submitting...', 'localform' ),
 				'processing'    => __( 'Processing your registration...', 'localform' ),
-				'submit'        => Settings::get_submit_label(),
+				// The label to put back on a button that has been saying
+				// "Submitting...". Only a fallback: each button carries its
+				// own data-label, which is what a second form on the same
+				// page - rendered after these assets were enqueued - needs.
+				'submit'        => Form::submit_label( $form ),
 				'error'         => __( 'Something went wrong. Please try again.', 'localform' ),
 			]
 		);
@@ -111,19 +115,44 @@ class Frontend {
 	 *
 	 * @param object $form     Form record.
 	 * @param string $selector CSS selector the properties are scoped to.
+	 * @param bool   $derive   Whether to emit the properties beyond the four
+	 *                         colors - the rest of the palette worked out from
+	 *                         them (derived_colors()) and the form's shape
+	 *                         (shape_properties()). True for anything showing
+	 *                         the form itself. The builder canvas passes
+	 *                         false: every one of those properties is also
+	 *                         what the builder's own controls inside the
+	 *                         canvas are drawn with, so a form with a dark
+	 *                         card or square corners would take the field-card
+	 *                         borders, the drag handles and the placeholder
+	 *                         text with it. The Design tab's preview is a real
+	 *                         front-end render, so that is where the whole of
+	 *                         a form's look is seen while building.
 	 * @return string A CSS rule, already escaped for use in a stylesheet.
 	 */
-	public static function form_css( object $form, string $selector ): string {
+	public static function form_css( object $form, string $selector, bool $derive = true ): string {
 		$style_settings = (array) ( $form->style_settings ?? [] );
 		$defaults       = Settings::get_default_colors();
 
+		$primary = sanitize_hex_color( $style_settings['primary_color'] ?? '' ) ?: $defaults['primary_color'];
+		$surface = sanitize_hex_color( $style_settings['card_color'] ?? '' ) ?: $defaults['card_color'];
+		$text    = sanitize_hex_color( $style_settings['text_color'] ?? '' ) ?: $defaults['text_color'];
+
 		$declarations = [
-			'--lf-primary: ' . ( sanitize_hex_color( $style_settings['primary_color'] ?? '' ) ?: $defaults['primary_color'] ),
+			'--lf-primary: ' . $primary,
 			'--lf-bg: ' . ( sanitize_hex_color( $style_settings['background_color'] ?? '' ) ?: $defaults['background_color'] ),
-			'--lf-surface: ' . ( sanitize_hex_color( $style_settings['card_color'] ?? '' ) ?: $defaults['card_color'] ),
-			'--lf-text: ' . ( sanitize_hex_color( $style_settings['text_color'] ?? '' ) ?: $defaults['text_color'] ),
-			'--lf-font: ' . Fonts::stack( $style_settings['font_family'] ?? '' ),
+			'--lf-surface: ' . $surface,
+			'--lf-text: ' . $text,
+			'--lf-font: ' . Fonts::stack( self::typography( $style_settings, 'font_family' ) ),
 		];
+
+		if ( $derive ) {
+			$beyond = self::derived_colors( $primary, $surface, $text ) + self::shape_properties( $style_settings );
+
+			foreach ( $beyond as $property => $value ) {
+				$declarations[] = $property . ': ' . $value;
+			}
+		}
 
 		if ( ! empty( $style_settings['background_image'] ) ) {
 			$image = esc_url_raw( $style_settings['background_image'] );
@@ -137,6 +166,135 @@ class Frontend {
 		}
 
 		return $selector . ' { ' . implode( '; ', $declarations ) . '; }';
+	}
+
+	/**
+	 * The rest of the palette, worked out from the colors a form actually
+	 * picked.
+	 *
+	 * public.css declares a border, two quieter shades of the text and a
+	 * darker primary for a hover state. Those are fixed values tuned for the
+	 * palette the plugin ships with, and on any other palette they are simply
+	 * wrong: on a dark card the border and the helper text are the same
+	 * near-white they always were, and a button hovers to the stock purple
+	 * whatever color it started as. Deriving them from the form's own colors
+	 * is what makes the four pickers do what they appear to promise.
+	 *
+	 * Nothing is derived while a color is still the one the plugin ships with.
+	 * The value in the stylesheet was chosen by hand to sit with exactly that
+	 * color - warm-tinted rather than the neutral a blend produces - so a site
+	 * that has never touched its colors gets the CSS it has always had, to the
+	 * byte, and this changes nothing about how its forms look.
+	 *
+	 * @param string $primary Effective primary color.
+	 * @param string $surface Effective card color.
+	 * @param string $text    Effective text color.
+	 * @return array<string, string> Custom property name => value, possibly empty.
+	 */
+	private static function derived_colors( string $primary, string $surface, string $text ): array {
+		$shipped = Settings::default_colors();
+		$derived = [];
+
+		// The hover state of a primary button, and the ring a focused control
+		// draws - both follow the primary and nothing else. Without this the
+		// ring is a tint of the color the plugin ships with, which on a form
+		// that is any other color reads as a stray highlight rather than as
+		// the thing keyboard focus is currently on.
+		if ( ! self::same_color( $primary, $shipped['primary_color'] ) ) {
+			$derived['--lf-primary-dark']      = Colors::shade( $primary );
+			$derived['--lf-focus-ring']        = Colors::rgba( $primary, 0.2 );
+			$derived['--lf-focus-ring-strong'] = Colors::rgba( $primary, 0.4 );
+		}
+
+		// The neutrals are a ramp between the text and the card it sits on, so
+		// they move when either end does. The proportions are the ones the
+		// shipped values already stand at between #242424 and #ffffff, which
+		// is why a default palette derives back to (near enough) itself and
+		// why the ramp stays readable on a dark card.
+		if ( self::same_color( $surface, $shipped['card_color'] ) && self::same_color( $text, $shipped['text_color'] ) ) {
+			return $derived;
+		}
+
+		$derived['--lf-border']         = Colors::mix( $text, $surface, 0.13 );
+		$derived['--lf-text-secondary'] = Colors::mix( $text, $surface, 0.73 );
+		$derived['--lf-muted']          = Colors::mix( $text, $surface, 0.43 );
+
+		return $derived;
+	}
+
+	/**
+	 * The custom properties carrying a form's corner style, shadow and width.
+	 *
+	 * Each is skipped while it is still on the default, on the same terms as
+	 * the derived colors above and for the same reason: the value in `:root`
+	 * is already that default, so writing it out again would be a rule that
+	 * says nothing. A form that has chosen nothing here gets no declarations
+	 * at all.
+	 *
+	 * Layout is not here - it is a class on the wrapper rather than a value,
+	 * because "no card" is a handful of properties turned off together rather
+	 * than one of them changed.
+	 *
+	 * @param array $style_settings A form's stored style settings.
+	 * @return array<string, string> Custom property name => value, possibly empty.
+	 */
+	private static function shape_properties( array $style_settings ): array {
+		$properties = [];
+
+		$corner = Styles::value( $style_settings, 'corner_style' );
+		if ( $corner !== Styles::DEFAULTS['corner_style'] ) {
+			$corners                          = Styles::corner_styles();
+			$properties['--lf-radius']         = $corners[ $corner ]['card'];
+			$properties['--lf-radius-control'] = $corners[ $corner ]['control'];
+		}
+
+		$shadow = Styles::value( $style_settings, 'shadow' );
+		if ( $shadow !== Styles::DEFAULTS['shadow'] ) {
+			$shadows                 = Styles::shadows();
+			$properties['--lf-shadow'] = $shadows[ $shadow ]['value'];
+		}
+
+		$width = Styles::value( $style_settings, 'width' );
+		if ( $width !== Styles::DEFAULTS['width'] ) {
+			$widths                  = Styles::widths();
+			$properties['--lf-width'] = $widths[ $width ]['value'];
+		}
+
+		return $properties;
+	}
+
+	/**
+	 * A form's font family or size, falling back to the site's default.
+	 *
+	 * The same three layers Styles::value() applies to the shape settings -
+	 * the form, then Settings > Appearance, then the plugin's own answer -
+	 * for the two typography settings, which live in Fonts rather than in the
+	 * Styles registries and so are not covered by it.
+	 *
+	 * Public because the builder resolves the same two: its canvas has to
+	 * enqueue the face it is about to ask for, and its Design tab has to show
+	 * a new form the site's answer rather than the plugin's.
+	 *
+	 * @param array  $style_settings A form's stored style settings.
+	 * @param string $setting        'font_family' or 'font_size'.
+	 */
+	public static function typography( array $style_settings, string $setting ): string {
+		$allowed = 'font_family' === $setting ? Fonts::allowed_slugs() : [ 'sm', 'md', 'lg' ];
+		$choice  = $style_settings[ $setting ] ?? '';
+
+		if ( in_array( $choice, $allowed, true ) ) {
+			return (string) $choice;
+		}
+
+		return (string) Settings::get_default_style()[ $setting ];
+	}
+
+	/**
+	 * Whether two hex colors are the same color, rather than the same string.
+	 * A stored `#FFF` and a shipped `#ffffff` are one color written twice.
+	 */
+	private static function same_color( string $a, string $b ): bool {
+		return Colors::normalize( $a ) === Colors::normalize( $b );
 	}
 
 	/**
@@ -155,7 +313,7 @@ class Frontend {
 		$done[ $form->id ] = true;
 
 		$style_settings = (array) ( $form->style_settings ?? [] );
-		Fonts::enqueue( $style_settings['font_family'] ?? '' );
+		Fonts::enqueue( self::typography( $style_settings, 'font_family' ) );
 
 		wp_add_inline_style(
 			'localform-public',
@@ -252,13 +410,21 @@ class Frontend {
 		// reach this method without going through enqueue_assets() first.
 		self::enqueue_form_assets( $form );
 
-		$allowed_sizes = [ 'sm', 'md', 'lg' ];
-		$font_size     = in_array( $style_settings['font_size'] ?? '', $allowed_sizes, true ) ? $style_settings['font_size'] : 'md';
+		$font_size     = self::typography( $style_settings, 'font_size' );
 		$size_class    = $font_size !== 'md' ? ' localform-font-' . $font_size : '';
+
+		// Layout is a class rather than a custom property: "no card" is a
+		// handful of properties turned off together, not one of them changed.
+		$layout        = Styles::value( $style_settings, 'layout' );
+		$layout_class  = $layout !== Styles::DEFAULTS['layout'] ? ' localform-layout-' . $layout : '';
+
+		// Whatever the form was given for a theme's own stylesheet to hang
+		// off. Already reduced to space-separated HTML classes on save.
+		$custom_class  = ! empty( $style_settings['css_class'] ) ? ' ' . $style_settings['css_class'] : '';
 
 		ob_start();
 		?>
-		<div class="localform-wrapper <?php echo esc_attr( $theme_class . $size_class ); ?>" id="localform-<?php echo esc_attr( $form->id ); ?>">
+		<div class="localform-wrapper <?php echo esc_attr( $theme_class . $size_class . $layout_class . $custom_class ); ?>" id="localform-<?php echo esc_attr( $form->id ); ?>">
 			<?php if ( ! empty( $style_settings['show_logo'] ) && has_custom_logo() ) : ?>
 				<div class="localform-logo">
 					<?php echo get_custom_logo(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
@@ -426,7 +592,7 @@ class Frontend {
 									<?php if ( ! $_step_last ) : ?>
 										<button type="button" class="localform-btn-next"><?php esc_html_e( 'Next', 'localform' ); ?></button>
 									<?php else : ?>
-										<button type="submit" class="localform-submit"><?php echo esc_html( Settings::get_submit_label() ); ?></button>
+										<button type="submit" class="localform-submit" data-label="<?php echo esc_attr( Form::submit_label( $form ) ); ?>"><?php echo esc_html( Form::submit_label( $form ) ); ?></button>
 									<?php endif; ?>
 								</div>
 							</div>
@@ -438,8 +604,8 @@ class Frontend {
 							<?php endforeach; ?>
 						</div>
 						<div class="localform-actions">
-							<button type="submit" class="localform-submit">
-								<?php echo esc_html( Settings::get_submit_label() ); ?>
+							<button type="submit" class="localform-submit" data-label="<?php echo esc_attr( Form::submit_label( $form ) ); ?>">
+								<?php echo esc_html( Form::submit_label( $form ) ); ?>
 							</button>
 						</div>
 					<?php endif; ?>
@@ -691,6 +857,21 @@ class Frontend {
 			return;
 		}
 
+		// A grid question with nothing to answer - no statements, or a choice
+		// grid whose columns were all deleted - draws nothing from its own
+		// renderer, and what was left behind was a heading with a blank under
+		// it: a question that looks broken rather than one that is not
+		// finished. It is left off the form entirely, and the builder says so
+		// on the card rather than leaving it to be found out here. A constant
+		// sum has no columns by design, so only its statements are checked.
+		if ( Matrix::is_matrix( (string) $field['type'] ) ) {
+			$has_columns = Matrix::ALLOCATION === $field['type'] || Matrix::columns( $field );
+
+			if ( ! Matrix::rows( $field ) || ! $has_columns ) {
+				return;
+			}
+		}
+
 		$id          = 'localform-field-' . esc_attr( $field['name'] );
 		$error_id    = $id . '-error';
 		$label_id    = $id . '-label';
@@ -719,7 +900,7 @@ class Frontend {
 		// at, and the id these used to aim at belongs to nothing at all, so
 		// the label named nothing. They render it as a span and the group
 		// carries the name through aria-labelledby instead.
-		$is_group = in_array( $field['type'], [ 'checkbox', 'radio', 'rating', 'date_range' ], true );
+		$is_group = in_array( $field['type'], [ 'checkbox', 'radio', 'rating', 'date_range', 'likert', 'grid', 'checkbox_grid', 'ranking', 'allocation' ], true );
 
 		printf(
 			'<div class="localform-field localform-field--%s" data-field-name="%s"%s>',
@@ -743,9 +924,9 @@ class Frontend {
 
 		echo '<div class="localform-input-wrapper">';
 
-		// `rating` and `date_range` already wrap their inputs in an element of
-		// their own, and get the group semantics added to it below rather than
-		// a second nested wrapper.
+		// `rating`, `date_range` and `likert` already wrap their inputs in an
+		// element of their own, and get the group semantics added to it below
+		// rather than a second nested wrapper.
 		if ( 'checkbox' === $field['type'] || 'radio' === $field['type'] ) {
 			printf(
 				'<div class="localform-options" role="%s" aria-labelledby="%s" aria-describedby="%s"%s>',
@@ -896,6 +1077,65 @@ class Frontend {
 					);
 				}
 				echo '</div>';
+
+				// An NPS scale is meaningless without its ends written out:
+				// "nought to ten" says nothing about which end is the good one.
+				if ( 'nps' === $rating_style ) {
+					printf(
+						'<div class="localform-rating-ends" aria-hidden="true"><span>%s</span><span>%s</span></div>',
+						esc_html__( 'Not at all likely', 'localform' ),
+						esc_html__( 'Extremely likely', 'localform' )
+					);
+				}
+				break;
+
+			case 'likert':
+			case 'grid':
+			case 'checkbox_grid':
+			case 'ranking':
+				self::render_matrix( $field, $id, $label_id, $error_id, $name, $value );
+				break;
+
+			case 'allocation':
+				self::render_allocation( $field, $id, $label_id, $error_id, $name, $value );
+				break;
+
+			case 'slider':
+				$slider_min  = isset( $field['min_value'] ) ? (float) $field['min_value'] : 0.0;
+				$slider_max  = isset( $field['max_value'] ) ? (float) $field['max_value'] : 100.0;
+				$slider_step = ! empty( $field['slider_step'] ) ? (float) $field['slider_step'] : 1.0;
+				$start       = ( is_scalar( $value ) && '' !== (string) $value )
+					? (float) $value
+					: $slider_min + ( ( $slider_max - $slider_min ) / 2 );
+
+				echo '<div class="localform-slider">';
+				printf(
+					'<input type="range" class="localform-slider-input" %s min="%s" max="%s" step="%s" value="%s">',
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $attrs is built from esc_attr()'d parts above.
+					$attrs,
+					esc_attr( (string) $slider_min ),
+					esc_attr( (string) $slider_max ),
+					esc_attr( (string) $slider_step ),
+					esc_attr( (string) $start )
+				);
+				// The value a range input is on is otherwise invisible. The
+				// output is aria-hidden because the input already announces
+				// its own value; a screen reader would read the number twice.
+				printf(
+					'<output class="localform-slider-value" for="%s" aria-hidden="true">%s</output>',
+					esc_attr( $id ),
+					esc_html( (string) ( 0 + $start ) )
+				);
+				echo '</div>';
+
+				$slider_ends = [ (string) ( $field['slider_min_label'] ?? '' ), (string) ( $field['slider_max_label'] ?? '' ) ];
+				if ( '' !== trim( $slider_ends[0] ) || '' !== trim( $slider_ends[1] ) ) {
+					printf(
+						'<div class="localform-rating-ends" aria-hidden="true"><span>%s</span><span>%s</span></div>',
+						esc_html( $slider_ends[0] ),
+						esc_html( $slider_ends[1] )
+					);
+				}
 				break;
 
 			case 'date_range':
@@ -959,6 +1199,198 @@ class Frontend {
 		 * @param array        $field Sanitized field definition.
 		 */
 		return apply_filters( 'localform_field_initial_value', '', $field );
+	}
+
+	/**
+	 * A matrix question: the answers across the top, the statements down the
+	 * side.
+	 *
+	 * Drawn as a real table, because that is what it is, and because the table
+	 * is what makes it readable to a screen reader: every control takes its name
+	 * from its own row header *and* its own column header
+	 * (`aria-labelledby="<statement> <answer>"`), so it is announced as "The
+	 * staff were helpful, Agree" rather than as an unlabelled option in a row
+	 * of five. Grouping roles are deliberately not used - a `role` on a `<tr>`
+	 * or `<td>` takes that element out of the table structure, which is the
+	 * one thing holding the grid together.
+	 *
+	 * On a narrow screen the header row is hidden and each cell shows its own
+	 * answer label instead (`aria-hidden`, since the accessible name still
+	 * comes from the header the CSS hid - a node referenced by
+	 * `aria-labelledby` is still read even when it is display:none).
+	 *
+	 * @param array  $field    Sanitized field definition.
+	 * @param string $id       The field's base element id, already escaped.
+	 * @param string $label_id Id of the element holding the question's wording.
+	 * @param string $error_id Id of the field's error message element.
+	 * @param string $name     The field's input name, already escaped.
+	 * @param mixed  $value    Initial value: answers keyed by statement id.
+	 */
+	private static function render_matrix( array $field, string $id, string $label_id, string $error_id, string $name, $value ): void {
+		$rows    = Matrix::rows( $field );
+		$columns = Matrix::columns( $field );
+
+		if ( ! $rows || ! $columns ) {
+			return;
+		}
+
+		$type     = (string) $field['type'];
+		$multiple = Matrix::is_multiple( $type );
+		$answers  = is_array( $value ) ? $value : [];
+
+		// Required is only expressed in the browser when every statement has
+		// to be answered. "Any one of them" has no HTML expression, so the
+		// server settles that one - the same split a date range makes. Nor can
+		// a tick box say "one of these", so a checkbox grid leaves it to the
+		// server too, exactly as a required checkbox question does.
+		$required = ! $multiple && ! empty( $field['required'] ) && Matrix::requires_every_row( $field );
+
+		// Column ids are positional rather than derived from the answer, so a
+		// choice whose wording contains anything awkward still gets a usable
+		// id to be named by. Built into a list of their own rather than added
+		// to what Matrix::columns() returns, which is a fixed shape.
+		$headers = [];
+
+		foreach ( $columns as $index => $column ) {
+			$headers[] = [
+				'value' => $column['value'],
+				'label' => $column['label'],
+				'id'    => $id . '-col-' . ( $index + 1 ),
+			];
+		}
+
+		printf(
+			'<table class="localform-matrix localform-matrix--%s" aria-labelledby="%s" aria-describedby="%s">',
+			esc_attr( $type ),
+			esc_attr( $label_id ),
+			esc_attr( $error_id )
+		);
+
+		echo '<thead><tr><td class="localform-matrix-corner"></td>';
+		foreach ( $headers as $column ) {
+			printf(
+				'<th scope="col" id="%s" class="localform-matrix-head">%s</th>',
+				esc_attr( $column['id'] ),
+				esc_html( $column['label'] )
+			);
+		}
+		echo '</tr></thead><tbody>';
+
+		foreach ( $rows as $row ) {
+			$row_id  = $id . '-row-' . $row['id'];
+			$answer  = $answers[ $row['id'] ] ?? '';
+			$current = array_map( 'strval', array_filter( is_array( $answer ) ? $answer : [ $answer ], 'is_scalar' ) );
+
+			printf(
+				'<tr><th scope="row" id="%s" class="localform-matrix-statement">%s</th>',
+				esc_attr( $row_id ),
+				esc_html( $row['label'] )
+			);
+
+			foreach ( $headers as $column ) {
+				printf(
+					'<td class="localform-matrix-cell"><label class="localform-matrix-option"><input type="%s" name="%s[%s]%s" value="%s" aria-labelledby="%s %s"%s%s><span class="localform-matrix-answer" aria-hidden="true">%s</span></label></td>',
+					$multiple ? 'checkbox' : 'radio',
+					// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $name is esc_attr()'d by the caller.
+					$name,
+					esc_attr( $row['id'] ),
+					$multiple ? '[]' : '',
+					esc_attr( $column['value'] ),
+					esc_attr( $row_id ),
+					esc_attr( $column['id'] ),
+					$required ? ' required aria-required="true"' : '',
+					in_array( (string) $column['value'], $current, true ) ? ' checked' : '',
+					esc_html( $column['label'] )
+				);
+			}
+
+			echo '</tr>';
+		}
+
+		echo '</tbody></table>';
+	}
+
+	/**
+	 * A constant-sum question: a number beside each statement, adding up to a
+	 * total printed underneath.
+	 *
+	 * A table again, for the same reason a grid is one - each input is named
+	 * by the statement in its own row header, so it is announced as "Marketing,
+	 * points" rather than as one of five unlabelled boxes. The running total is
+	 * a live region, so somebody who cannot see it move is still told where
+	 * they are; the server checks the sum regardless.
+	 *
+	 * @param array  $field    Sanitized field definition.
+	 * @param string $id       The field's base element id, already escaped.
+	 * @param string $label_id Id of the element holding the question's wording.
+	 * @param string $error_id Id of the field's error message element.
+	 * @param string $name     The field's input name, already escaped.
+	 * @param mixed  $value    Initial value: amounts keyed by statement id.
+	 */
+	private static function render_allocation( array $field, string $id, string $label_id, string $error_id, string $name, $value ): void {
+		$rows = Matrix::rows( $field );
+
+		if ( ! $rows ) {
+			return;
+		}
+
+		$total   = Matrix::total( $field );
+		$unit    = trim( (string) ( $field['allocation_unit'] ?? '' ) );
+		$answers = is_array( $value ) ? $value : [];
+
+		printf(
+			'<table class="localform-matrix localform-allocation" data-total="%s" aria-labelledby="%s" aria-describedby="%s">',
+			esc_attr( (string) $total ),
+			esc_attr( $label_id ),
+			esc_attr( $error_id )
+		);
+
+		echo '<tbody>';
+
+		foreach ( $rows as $row ) {
+			$row_id = $id . '-row-' . $row['id'];
+			$answer = isset( $answers[ $row['id'] ] ) && is_scalar( $answers[ $row['id'] ] )
+				? (string) $answers[ $row['id'] ]
+				: '';
+
+			printf(
+				'<tr><th scope="row" id="%1$s" class="localform-matrix-statement">%2$s</th>'
+					. '<td class="localform-allocation-cell">'
+					. '<input type="number" class="localform-input localform-allocation-input" name="%3$s[%4$s]" id="%1$s-input" value="%5$s" min="0" max="%6$s" step="any" aria-labelledby="%1$s">'
+					// The unit is always printed, empty or not: a span with
+					// nothing in it renders as nothing, and every argument
+					// being a plain escaped value beats a conditional that
+					// carries markup of its own.
+					. '<span class="localform-allocation-unit">%7$s</span></td></tr>',
+				esc_attr( $row_id ),
+				esc_html( $row['label'] ),
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $name is esc_attr()'d by the caller.
+				$name,
+				esc_attr( $row['id'] ),
+				esc_attr( $answer ),
+				esc_attr( (string) $total ),
+				esc_html( $unit )
+			);
+		}
+
+		echo '</tbody></table>';
+
+		// The running total, with the changing number in a span of its own so
+		// the script can update it without rewriting the sentence around it -
+		// which would put the translation back together in the wrong order in
+		// any language that does not read like English.
+		printf(
+			'<p class="localform-allocation-total" role="status">%s</p>',
+			wp_kses(
+				sprintf(
+					/* translators: 1: how much has been allocated so far, 2: the total to reach. */
+					__( '%1$s of %2$s allocated', 'localform' ),
+					'<span class="localform-allocation-sum">0</span>',
+					esc_html( (string) $total )
+				),
+				[ 'span' => [ 'class' => true ] ]
+			)
+		);
 	}
 
 	private static function render_text_block( array $field ): void {

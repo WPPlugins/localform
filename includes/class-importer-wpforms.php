@@ -255,13 +255,32 @@ class Importer_WPForms extends Importer_Source {
 				}
 				return $this->question( 'date', $label, $field );
 
+			case 'likert_scale':
+				$rows    = $this->likert_side( $field['rows'] ?? [] );
+				$columns = $this->likert_side( $field['columns'] ?? [] );
+
+				if ( ! $rows || count( $columns ) < 2 ) {
+					$notes[] = $this->skipped( $label, __( 'Likert scale', 'localform' ) );
+					return null;
+				}
+
+				// WPForms can let one row take several answers, which is a
+				// checkbox grid here rather than a change to the question.
+				$type = empty( $field['multiple_rows'] ) ? 'grid' : 'checkbox_grid';
+
+				$question                = $this->question( $type, $label, $field );
+				$question['matrix_rows'] = array_map( fn( $row ) => [ 'label' => $row ], $rows );
+				$question['options']     = $columns;
+				return $question;
+
 			case 'net_promoter_score':
 				$question = $this->question( 'rating', $label, $field );
 				// The score is the question: nought to ten, as it is asked
-				// everywhere else.
+				// everywhere else, and reported as an NPS rather than as an
+				// average out of ten.
 				$question['rating_min']   = 0;
 				$question['rating_max']   = 10;
-				$question['rating_style'] = 'numbers';
+				$question['rating_style'] = 'nps';
 				return $question;
 
 			case 'rating':
@@ -292,6 +311,30 @@ class Importer_WPForms extends Importer_Source {
 				}
 				return $this->question( self::TYPE_MAP[ $type ], $label, $field );
 		}
+	}
+
+	/**
+	 * One side of a Likert grid - its rows, or its columns.
+	 *
+	 * WPForms keys both by an index it hands out, and each entry is either the
+	 * wording itself or a record holding it. Blanks are dropped: a statement
+	 * or a scale point with no wording has nothing to import.
+	 *
+	 * @param mixed $side Raw rows or columns record.
+	 * @return list<string>
+	 */
+	private function likert_side( $side ): array {
+		$values = [];
+
+		foreach ( (array) $side as $entry ) {
+			$text = is_array( $entry ) ? ( $entry['label'] ?? ( $entry['value'] ?? '' ) ) : $entry;
+
+			if ( is_string( $text ) && '' !== trim( $text ) ) {
+				$values[] = trim( $text );
+			}
+		}
+
+		return $values;
 	}
 
 	/**

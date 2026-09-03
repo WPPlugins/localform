@@ -323,7 +323,7 @@
   color: var(--lf-muted);
 }
 
-/* Design panel */
+/* Design: the tab, and the top-bar button that now points at it */
 .localform-design-wrap {
   position: relative;
 }
@@ -339,28 +339,50 @@
   fill: var(--lf-purple);
 }
 
-.localform-design-panel {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  min-width: 228px;
-  background: #fff;
-  border: 1px solid var(--lf-border);
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-  padding: 16px;
-  z-index: 200;
+/* The Design tab: controls in a column, the preview standing beside them.
+   Below the breakpoint the preview drops under the controls rather than
+   shrinking - a form squeezed into 300px is not what anyone is designing. */
+.localform-builder-design {
+  min-height: calc(100vh - 96px);
+  background: var(--lf-bg);
+  padding: 24px 32px 40px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
 }
 
-.localform-design-panel[hidden] {
-  display: none;
+@media (max-width: 1100px) {
+  .localform-builder-design {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
-.localform-design-panel-heading {
+.localform-design-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.localform-design-group {
+  background: var(--lf-surface);
+  border-radius: var(--lf-radius);
+  box-shadow: var(--lf-shadow-card);
+  padding: 18px 20px;
+}
+
+.localform-design-group h3 {
   margin: 0 0 12px;
   font-size: 13px;
   font-weight: 700;
   color: var(--lf-text);
+}
+
+.localform-design-group .description {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--lf-text-secondary);
 }
 
 .localform-design-logo-toggle {
@@ -369,7 +391,164 @@
   font-size: 13px;
 }
 
-.localform-design-section-label,
+/* Presets: a swatch and a name. The swatch is three nested blocks - page,
+   card, primary - which is the whole of what a palette looks like at this
+   size, and reads as a tiny form rather than as three unrelated chips. */
+.localform-design-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.localform-design-preset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: var(--lf-radius);
+  cursor: pointer;
+  text-align: left;
+}
+
+.localform-design-preset:hover {
+  border-color: var(--lf-purple);
+  background: var(--lf-purple-light);
+}
+
+.localform-design-preset-swatch > span {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  border: 1px solid var(--lf-border);
+  box-sizing: border-box;
+}
+
+.localform-design-preset-swatch > span > span {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px 3px 0 0;
+}
+
+.localform-design-preset-swatch > span > span > span {
+  width: 12px;
+  height: 5px;
+  margin-bottom: 3px;
+  border-radius: 2px;
+}
+
+.localform-design-preset-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lf-text);
+}
+
+/* Layout: a radio each, with the line that says what it is for underneath -
+   "plain" is not self-explanatory and the description is what makes the
+   choice, so it sits in the control rather than in a hint below the group. */
+.localform-design-layouts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.localform-design-layout-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.localform-design-layout-row input {
+  margin-top: 3px;
+}
+
+.localform-design-layout-row strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lf-text);
+}
+
+.localform-design-layout-row em {
+  display: block;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.4;
+  color: var(--lf-text-secondary);
+}
+
+.localform-design-css-class {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* The preview keeps pace with the controls instead of scrolling away from
+   them: the point of the tab is picking a colour against what it changes. */
+.localform-design-preview {
+  position: sticky;
+  top: 24px;
+}
+
+.localform-design-preview .localform-preview-bar,
+.localform-design-preview .localform-preview-notices,
+.localform-design-preview .localform-preview-stage {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.localform-design-preview .localform-preview-stage {
+  height: calc(100vh - 260px);
+}
+
+.localform-design-preview .localform-preview-stage[data-width="mobile"] {
+  max-width: 420px;
+}
+
+/* "Design has moved" - a pointer from the button the popover used to hang
+   off. Furniture beside a control, not a notice across the screen, and gone
+   for good the moment its reader has been anywhere near the tab. */
+.localform-design-moved {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 268px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 14px 16px;
+  z-index: 200;
+  text-align: left;
+}
+
+.localform-design-moved p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--lf-text-secondary);
+}
+
+.localform-design-moved-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lf-text);
+}
+
+.localform-design-moved-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .localform-share-section-label {
   margin: 14px 0 10px;
   font-size: 11px;
@@ -865,7 +1044,9 @@
   margin-bottom: 8px;
 }
 
-.localform-diagram-step.is-single .localform-diagram-node + .localform-diagram-node {
+.localform-diagram-step.is-single
+  .localform-diagram-node
+  + .localform-diagram-node {
   border-top: 1px solid var(--lf-border);
 }
 
@@ -1839,7 +2020,9 @@
   color: var(--lf-text);
 }
 
-.localform-field-footer .localform-maxlength-control input[type="number"]:focus {
+.localform-field-footer
+  .localform-maxlength-control
+  input[type="number"]:focus {
   outline: none;
   border-color: var(--lf-purple);
 }
@@ -1847,7 +2030,8 @@
 /* Lit the way a ticked switch is, so a question that carries a cap says so
    from across the card. `:placeholder-shown` is how a number input answers
    "is this empty", and the placeholder is always there to be shown. */
-.localform-field-footer .localform-maxlength-control:has(input:not(:placeholder-shown)) {
+.localform-field-footer
+  .localform-maxlength-control:has(input:not(:placeholder-shown)) {
   background: var(--lf-purple-light);
   border-color: transparent;
   font-weight: 600;
@@ -4507,4 +4691,413 @@ input[type="checkbox"].localform-switch-input:focus-visible {
 
 .localform-spam-log-clear {
   margin-top: 12px;
+}
+
+/* Likert question editor. Reuses the option-row shape for its statements, so
+   a grid's statements and a choice question's options are edited the same way. */
+.localform-field-matrix label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+  color: var(--lf-text-secondary);
+}
+
+.localform-matrix-rows {
+  margin-bottom: 8px;
+}
+
+.localform-field-row--likert-scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.localform-field-row--likert-scale label {
+  margin-bottom: 0;
+  flex: 0 0 auto;
+}
+
+/* A custom scale is as wide as the columns it was given, so the width picker
+   stands aside while one is being typed out. */
+.localform-field-matrix.is-custom-scale .localform-likert-points-select {
+  display: none;
+}
+
+.localform-field-matrix .localform-required-toggle {
+  margin-top: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  font-size: 13px;
+}
+
+/* Summary tab: a grid is reported as a grid. */
+.localform-summary-matrix-wrap {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+.localform-summary-matrix {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+.localform-summary-matrix th,
+.localform-summary-matrix td {
+  padding: 6px 10px;
+  text-align: center;
+  border-bottom: 1px solid var(--lf-border);
+  white-space: nowrap;
+}
+
+.localform-summary-matrix thead th {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+  font-weight: 600;
+  vertical-align: bottom;
+}
+
+.localform-summary-matrix tbody th {
+  text-align: left;
+  font-weight: 400;
+  white-space: normal;
+  min-width: 180px;
+}
+
+.localform-summary-matrix-avg {
+  font-weight: 600;
+  color: var(--localform-summary-accent, var(--lf-purple));
+}
+
+/* A Net Promoter question fixes its range at 0-10, so the range inputs stand
+   aside rather than offering a setting the save would overrule. */
+.localform-field-row--rating.is-nps .localform-range-inputs {
+  display: none;
+}
+
+/* The constant-sum total and the slider track share the range-input row. */
+.localform-field-row--allocation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.localform-field-row--allocation label {
+  margin-bottom: 0;
+  flex: 0 0 auto;
+}
+
+.localform-field-row--slider .localform-range-inputs + .localform-range-inputs {
+  margin-top: 8px;
+}
+
+/* The grid a Likert, a choice grid, a ranking or a constant sum is set up in.
+   The point of it is that the card shows the question rather than the settings
+   that describe it: the columns are the scale that was chosen or the options
+   that were typed, and every statement carries an answer cell under each of
+   them - the same shape the visitor will see.
+
+   Only the inputs are rendered; everything else here is drawn over them by the
+   builder script and redrawn whenever the scale, the options or the items
+   change. The exception is a custom scale, whose column headings *are* inputs
+   and post as the labels. */
+.localform-matrix-grid {
+  --lf-matrix-col: 76px;
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+/* Room to type in, once the headings are the labels rather than a preset's. */
+.localform-field-matrix.is-editable-scale .localform-matrix-grid {
+  --lf-matrix-col: 116px;
+}
+
+.localform-matrix-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.localform-matrix-head:empty {
+  display: none;
+}
+
+/* Aligns the headings with the cells below them: the head carries the same
+   flexible middle and the same two gutters a statement row does - its number
+   down the left and its remove button on the right. */
+.localform-matrix-corner {
+  flex: 1 1 auto;
+  min-width: 160px;
+}
+
+/* The statement keeps the same floor the heading above it does, so a grid too
+   wide for the card scrolls sideways with its columns still lined up rather
+   than squeezing the statements away to nothing. */
+.localform-matrix-row input[type="text"] {
+  min-width: 160px;
+}
+
+.localform-matrix-head::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 18px;
+}
+
+.localform-matrix-head::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 32px;
+}
+
+.localform-matrix-cols {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.localform-matrix-col {
+  position: relative;
+  width: var(--lf-matrix-col);
+  padding: 0 4px 6px;
+  text-align: center;
+}
+
+.localform-matrix-col-label {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--lf-text-secondary);
+  word-break: break-word;
+}
+
+/* The "Not applicable" column is offered rather than asked, so it reads as an
+   aside to the scale beside it. */
+.localform-matrix-col--extra .localform-matrix-col-label {
+  color: var(--lf-muted);
+  font-style: italic;
+}
+
+.localform-matrix-col-input {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  font-size: 12px;
+  text-align: center;
+  background: #fff;
+}
+
+.localform-matrix-col-input:focus {
+  outline: none;
+  border-color: var(--lf-purple);
+}
+
+.localform-remove-matrix-col,
+.localform-add-matrix-col {
+  background: transparent;
+  border: none;
+  color: var(--lf-muted);
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+
+/* Tucked into the corner of the heading it removes: out of the way of the
+   label being typed, and only there while that column is being worked on. */
+.localform-remove-matrix-col {
+  position: absolute;
+  top: -9px;
+  right: -2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.localform-matrix-col:hover .localform-remove-matrix-col,
+.localform-matrix-col:focus-within .localform-remove-matrix-col,
+.localform-remove-matrix-col:focus {
+  opacity: 1;
+}
+
+.localform-remove-matrix-col .dashicons,
+.localform-add-matrix-col .dashicons {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.localform-remove-matrix-col:hover,
+.localform-add-matrix-col:hover {
+  color: var(--lf-purple);
+}
+
+.localform-add-matrix-col {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-bottom: 4px;
+}
+
+/* Numbered down the side, because a ranking is a list of places and a grid
+   reads more easily when its statements can be counted. */
+.localform-matrix-rows {
+  counter-reset: localform-matrix-row;
+  margin-bottom: 0;
+}
+
+.localform-matrix-row {
+  counter-increment: localform-matrix-row;
+}
+
+.localform-matrix-row::before {
+  content: counter(localform-matrix-row);
+  flex: 0 0 auto;
+  width: 18px;
+  font-size: 12px;
+  color: var(--lf-muted);
+  text-align: right;
+}
+
+.localform-matrix-cells {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.localform-matrix-cell {
+  width: var(--lf-matrix-col);
+  display: flex;
+  justify-content: center;
+}
+
+/* Not inputs: the answer belongs to whoever fills the form in. They are here
+   so the question can be read as a question while it is being written. */
+.localform-matrix-dot {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--lf-muted);
+  border-radius: 50%;
+  background: #fff;
+}
+
+.localform-matrix-dot--checkbox {
+  border-radius: 3px;
+}
+
+.localform-matrix-box {
+  min-width: 56px;
+  padding: 4px 8px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--lf-muted);
+  text-align: right;
+}
+
+.localform-matrix-unit {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+/* Only while there is nothing to answer. A question in that state is left off
+   the published form, so the card says so rather than letting it be found out
+   from the form itself. */
+.localform-matrix-empty-note {
+  display: none;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #b26a00;
+}
+
+.localform-field-matrix.has-no-statements .localform-matrix-empty-note {
+  display: block;
+}
+
+/* Rating and slider are single questions rather than grids, so their preview
+   is the control itself rather than a table. */
+.localform-rating-preview {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.localform-rating-preview:empty {
+  display: none;
+}
+
+.localform-rating-star {
+  color: var(--lf-muted);
+  font-size: 20px;
+  width: 20px;
+  height: 20px;
+}
+
+.localform-rating-step {
+  min-width: 26px;
+  padding: 3px 6px;
+  border: 1px solid var(--lf-border);
+  border-radius: 4px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+  text-align: center;
+}
+
+.localform-slider-preview {
+  margin-top: 12px;
+}
+
+.localform-slider-preview:empty {
+  display: none;
+}
+
+.localform-slider-track {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--lf-border);
+}
+
+/* Where the handle starts, which is also the value a visitor who leaves it
+   alone submits. */
+.localform-slider-thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--lf-purple);
+}
+
+.localform-slider-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+/* The site report on Settings - Support. Monospaced and full width because it
+   is one artefact to be copied whole, not a field to be edited: the wrapping a
+   proportional font would do to a `key: value` list is what makes a pasted
+   report hard to read at the other end. */
+.localform-site-report {
+  width: 100%;
+  font-family: Menlo, Consolas, monaco, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
 }
