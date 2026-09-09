@@ -233,6 +233,39 @@
   background: var(--lf-primary);
 }
 
+/* Cover photo: a banner across the top of the card, above the title.
+
+   The accent bar and the cover both want the card's top edge, and the picture
+   is the stronger statement of the two - so a form that has one drops the bar
+   rather than laying 8px of primary over the image. */
+.localform-form.localform-has-cover::before {
+  display: none;
+}
+
+.localform-cover {
+  display: block;
+  line-height: 0;
+}
+
+.localform-cover img {
+  display: block;
+  width: 100%;
+  /* Tall enough to be a picture, short enough that the first question is
+     still on screen when the page opens. A wider image is cropped rather
+     than letterboxed: a cover is scenery, and the middle of it is the part
+     worth keeping. */
+  height: clamp(120px, 28vw, 240px);
+  object-fit: cover;
+  border: 0;
+  border-radius: 0;
+}
+
+/* The closed notice pads its content; the banner is the one thing in there
+   that runs to the edge. Its own corners are clipped by the card. */
+.localform-closed-notice .localform-cover {
+  margin: -2rem -2rem 1.5rem;
+}
+
 .localform-form-inner {
   padding: 28px 32px 32px;
 }
@@ -707,6 +740,8 @@
   background: var(--lf-surface);
   border-radius: var(--lf-radius);
   box-shadow: var(--lf-shadow);
+  /* So a cover photo pulled out to the edges is clipped by the corners. */
+  overflow: hidden;
   color: var(--lf-text);
   text-align: center;
 }

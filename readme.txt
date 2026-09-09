@@ -4,7 +4,7 @@ Tags: contact form, form builder, survey, event registration, quiz
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.9.0
+Stable tag: 2.10.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,7 +46,7 @@ If you have been collecting answers with a cloud form service such as Google For
 * A consent question renders as a single tick box with your own wording beside it - put a link to your privacy policy in it and require it before the form can be sent.
 * Add section titles, text and images between questions to explain or break up a long form.
 * Multi-step forms, with no extra setup: add a section title and everything after it becomes the next step, with a progress bar, a step counter and Back and Next buttons - so a long form asks a few questions at a time.
-* A Design tab beside your questions, with a live preview of the form next to the controls: colors, a background image, font and size, corner style, shadow, width, and whether the form brings its own card or sits plainly in the page. Start from one of four presets - Classic, Minimal, Bold or Dark - and change anything afterwards.
+* A Design tab beside your questions, with a live preview of the form next to the controls: a cover photo across the top, your own logo instead of the site's, colors, a background image, font and size, corner style, shadow, width, and whether the form brings its own card or sits plainly in the page. Start from one of four presets - Classic, Minimal, Bold or Dark - and change anything afterwards.
 * Pick the four colors and the rest follows: borders, hint text, button hover and focus rings are worked out from them, so a dark form stays readable.
 * Set the house style once under Settings - Appearance and every form follows it until it chooses otherwise.
 * Seven bundled font families, all served from your own domain.
@@ -189,7 +189,7 @@ They are saved on your own site, in your own WordPress database, and only you ca
 
 = Does LocalForm help with GDPR? =
 
-Keeping responses on your own server, under your own hosting agreement, is a real advantage for data residency and minimisation compared with routing them through a third-party form service. When someone asks for a copy of their data or asks you to delete it, WordPress's own Tools > Export Personal Data and Tools > Erase Personal Data now cover LocalForm responses: enter the email address and every response they left, across every form, is included. For the consent side there is a Consent question type: one tick box, your own wording next to it, a link to your privacy policy if you want one, and the answer stored with the response so you can show what was agreed to and when. That said, LocalForm cannot certify your site as "GDPR compliant" by itself - that still depends on things you configure yourself, such as what you ask for, how long you keep it (see "Keep my data when the plugin is deleted" under Settings > Data), your own privacy policy, and any consent you need before collecting personal data. There is no telemetry or third-party call for a submission to leak through in the first place.
+Keeping responses on your own server, under your own hosting agreement, is a real advantage for data residency and minimisation compared with routing them through a third-party form service. When someone asks for a copy of their data or asks you to delete it, WordPress's own Tools > Export Personal Data and Tools > Erase Personal Data now cover LocalForm responses: enter the email address and every response they left, across every form, is included. For the consent side there is a Consent question type: one tick box, your own wording next to it, a link to your privacy policy if you want one, and the answer stored with the response so you can show what was agreed to and when. That said, LocalForm cannot certify your site as "GDPR compliant" by itself - that still depends on things you configure yourself, such as what you ask for, how long you keep it (see "Keep my data when the plugin is deleted" under Settings > Data), your own privacy policy, and any consent you need before collecting personal data. There is no telemetry or third-party call for a submission to leak through in the first place, and the seven bundled font families are served from your own domain rather than fetched from Google - so showing a form does not send your visitor's IP address to anyone, which is what German courts have taken issue with in embedded web fonts.
 
 = Do I have to start from a blank form? =
 

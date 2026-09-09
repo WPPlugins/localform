@@ -1109,8 +1109,8 @@ class Form {
 
 	/**
 	 * Reduce a form's presentation settings to the closed vocabulary the
-	 * renderers accept: four hex colors, two booleans, a URL, and a font
-	 * family/size from the allow-lists.
+	 * renderers accept: four hex colors, two booleans, three image URLs, and a
+	 * font family/size from the allow-lists.
 	 *
 	 * Runs here, in save(), rather than only in the builder's own POST
 	 * handler, because the builder is not the only writer: a restored backup,
@@ -1148,10 +1148,19 @@ class Form {
 			}
 		}
 
-		if ( ! empty( $settings['background_image'] ) && is_string( $settings['background_image'] ) ) {
-			$image = esc_url_raw( $settings['background_image'] );
+		// Three pictures, all stored the same way: the page behind the form,
+		// the banner across the top of it, and a logo of this form's own in
+		// place of the site's. Each is a URL the renderer prints - into a
+		// `url()` token for the first, a `src` for the other two - so each goes
+		// through the same URL sanitizer, and an empty one is simply absent.
+		foreach ( [ 'background_image', 'cover_image', 'logo_image' ] as $image_key ) {
+			if ( empty( $settings[ $image_key ] ) || ! is_string( $settings[ $image_key ] ) ) {
+				continue;
+			}
+
+			$image = esc_url_raw( $settings[ $image_key ] );
 			if ( '' !== $image ) {
-				$output['background_image'] = $image;
+				$output[ $image_key ] = $image;
 			}
 		}
 

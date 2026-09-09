@@ -1,11 +1,13 @@
 <?php
 /**
  * Plugin Name: LocalForm - Form Builder for Contact Forms, Surveys & Event Registration
+ * Plugin URI: https://localform.dev/
  * Description: Self-hosted form builder for surveys, sign-ups, event registration and quizzes - a Google Forms alternative that keeps every response on your own site, with webhooks to send it anywhere else.
- * Version: 2.9.0
+ * Version: 2.10.0
  * Requires at least: 6.5
  * Requires PHP: 7.4
  * Author: thexerox
+ * Author URI: https://localform.dev/
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: localform
@@ -16,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LOCALFORM_VERSION', '2.9.0' );
+define( 'LOCALFORM_VERSION', '2.10.0' );
 define( 'LOCALFORM_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'LOCALFORM_PLUGIN_FILE', __FILE__ );

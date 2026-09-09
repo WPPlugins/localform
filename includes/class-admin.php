@@ -279,6 +279,8 @@ class Admin {
 					'section_title'       => __( 'Section title', 'localform' ),
 					'select_images'       => __( 'Select Images', 'localform' ),
 					'select_background'   => __( 'Select Background Image', 'localform' ),
+					'select_cover'        => __( 'Select Cover Photo', 'localform' ),
+					'select_logo'         => __( 'Select Logo', 'localform' ),
 					'remove_image'        => __( 'Remove image', 'localform' ),
 					'remove_tag'          => __( 'Remove tag', 'localform' ),
 					'rating_scale'        => __( 'Rating scale', 'localform' ),
@@ -734,6 +736,14 @@ class Admin {
 		$canvas_card       = sanitize_hex_color( $style_settings['card_color'] ?? '' ) ?: $canvas_defaults['card_color'];
 		$canvas_text       = sanitize_hex_color( $style_settings['text_color'] ?? '' ) ?: $canvas_defaults['text_color'];
 		$canvas_bg_image   = esc_url_raw( $style_settings['background_image'] ?? '' );
+		$canvas_cover      = esc_url_raw( $style_settings['cover_image'] ?? '' );
+		$canvas_logo       = esc_url_raw( $style_settings['logo_image'] ?? '' );
+		// What the canvas actually draws above the title: this form's own logo
+		// when it has one, the site's when it does not.
+		$canvas_logo_src   = Frontend::logo_url( $style_settings );
+		// Kept on the canvas so clearing this form's own logo falls back to the
+		// site's on the spot, rather than to nothing until the next save.
+		$site_logo_src     = Frontend::logo_url( [] );
 		$canvas_font_size  = Frontend::typography( $style_settings, 'font_size' );
 		$custom_fields     = $form ? (array) ( $form->custom_fields ?? [] ) : [];
 		$tags              = $form ? (array) ( $form->tags ?? [] ) : [];
@@ -995,11 +1005,18 @@ class Admin {
 						<div class="localform-builder-canvas<?php echo $canvas_font_size !== 'md' ? ' localform-font-' . esc_attr( $canvas_font_size ) : ''; ?>" id="localform-builder-canvas">
 							<div class="localform-builder-canvas-inner">
 
-								<?php if ( has_custom_logo() ) : ?>
-								<div class="localform-canvas-logo" <?php echo $show_logo ? '' : 'style="display:none"'; ?>>
-									<?php echo get_custom_logo(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+								<?php
+								// Both are drawn empty and hidden rather than left out, so
+								// choosing a picture on the Design tab has something on the
+								// canvas to appear in without a round trip to the server.
+								?>
+								<div class="localform-canvas-logo" data-site-logo="<?php echo esc_url( $site_logo_src ); ?>"<?php echo ( $show_logo && '' !== $canvas_logo_src ) ? '' : ' style="display:none"'; ?>>
+									<img src="<?php echo esc_url( $canvas_logo_src ); ?>" alt="">
 								</div>
-								<?php endif; ?>
+
+								<div class="localform-canvas-cover"<?php echo '' === $canvas_cover ? ' style="display:none"' : ''; ?>>
+									<img src="<?php echo esc_url( $canvas_cover ); ?>" alt="">
+								</div>
 
 								<div class="localform-title-card">
 								<input type="text" name="title" id="localform_title_card" value="<?php echo esc_attr( $title ); ?>" placeholder="<?php esc_attr_e( 'Form title', 'localform' ); ?>" required>
@@ -1134,13 +1151,21 @@ class Admin {
 									<h3><?php esc_html_e( 'Page', 'localform' ); ?></h3>
 									<label class="localform-toggle localform-design-logo-toggle" for="localform_show_logo">
 										<input type="checkbox" class="localform-switch-input" id="localform_show_logo" name="style_settings[show_logo]" value="1" <?php checked( $show_logo ); ?>>
-										<?php esc_html_e( 'Show site logo', 'localform' ); ?>
+										<?php esc_html_e( 'Show logo', 'localform' ); ?>
 									</label>
+									<?php self::render_design_image_field( 'logo_image', $canvas_logo, __( 'Choose logo', 'localform' ) ); ?>
+									<p class="description"><?php esc_html_e( 'Leave the logo empty to use the one from your site identity. A picture chosen here is used on this form only.', 'localform' ); ?></p>
 									<label class="localform-toggle" for="localform_show_footer">
 										<input type="checkbox" class="localform-switch-input" id="localform_show_footer" name="style_settings[show_footer]" value="1" <?php checked( $show_footer ); ?>>
 										<?php esc_html_e( 'Show footer', 'localform' ); ?>
 									</label>
-									<p class="description"><?php esc_html_e( 'The logo comes from the site identity, the footer from LocalForm settings.', 'localform' ); ?></p>
+									<p class="description"><?php esc_html_e( 'The footer comes from LocalForm settings.', 'localform' ); ?></p>
+								</div>
+
+								<div class="localform-design-group">
+									<h3><?php esc_html_e( 'Cover photo', 'localform' ); ?></h3>
+									<?php self::render_design_image_field( 'cover_image', $canvas_cover, __( 'Choose image', 'localform' ) ); ?>
+									<p class="description"><?php esc_html_e( 'A banner across the top of the form, above the title. Wide pictures work best - around 1600 by 400 pixels.', 'localform' ); ?></p>
 								</div>
 
 								<div class="localform-design-group">
@@ -1180,16 +1205,8 @@ class Admin {
 
 								<div class="localform-design-group">
 									<h3><?php esc_html_e( 'Background image', 'localform' ); ?></h3>
-									<div class="localform-design-bg-wrap">
-										<input type="hidden" name="style_settings[background_image]" id="localform_background_image" value="<?php echo esc_attr( $canvas_bg_image ); ?>">
-										<div class="localform-design-bg-preview"<?php echo empty( $canvas_bg_image ) ? ' style="display:none"' : ''; ?>>
-											<img src="<?php echo esc_url( $canvas_bg_image ); ?>" alt="">
-										</div>
-										<div class="localform-design-bg-btns">
-											<button type="button" class="button button-small localform-select-bg-image"><?php esc_html_e( 'Choose image', 'localform' ); ?></button>
-											<button type="button" class="button button-small localform-remove-bg-image"<?php echo empty( $canvas_bg_image ) ? ' style="display:none"' : ''; ?>><?php esc_html_e( 'Remove', 'localform' ); ?></button>
-										</div>
-									</div>
+									<?php self::render_design_image_field( 'background_image', $canvas_bg_image, __( 'Choose image', 'localform' ) ); ?>
+									<p class="description"><?php esc_html_e( 'Sits behind the form, filling the page.', 'localform' ); ?></p>
 								</div>
 
 								<div class="localform-design-group">
@@ -2990,6 +3007,36 @@ class Admin {
 					<?php endif; ?>
 				</div>
 			<?php endforeach; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * One picture on the Design tab: the hidden URL the form posts, a
+	 * thumbnail of what is chosen, and the two buttons that change it.
+	 *
+	 * The same field three times over - the page background, the cover photo
+	 * and the form's own logo - because from the builder's side they are the
+	 * same question. Which of the three a picker is drives what the live
+	 * preview paints, and that is decided in admin.js by the `data-image` key
+	 * rather than by a class per picture.
+	 *
+	 * @param string $key    Style setting the picker writes, e.g. `cover_image`.
+	 * @param string $value  URL currently stored, '' for none.
+	 * @param string $choose Wording for the button that opens the media library.
+	 */
+	private static function render_design_image_field( string $key, string $value, string $choose ): void {
+		$id = 'localform_' . $key;
+		?>
+		<div class="localform-design-image" data-image="<?php echo esc_attr( $key ); ?>">
+			<input type="hidden" name="style_settings[<?php echo esc_attr( $key ); ?>]" id="<?php echo esc_attr( $id ); ?>" value="<?php echo esc_attr( $value ); ?>">
+			<div class="localform-design-image-preview"<?php echo '' === $value ? ' style="display:none"' : ''; ?>>
+				<img src="<?php echo esc_url( $value ); ?>" alt="">
+			</div>
+			<div class="localform-design-image-btns">
+				<button type="button" class="button button-small localform-select-image"><?php echo esc_html( $choose ); ?></button>
+				<button type="button" class="button button-small localform-remove-image"<?php echo '' === $value ? ' style="display:none"' : ''; ?>><?php esc_html_e( 'Remove', 'localform' ); ?></button>
+			</div>
 		</div>
 		<?php
 	}

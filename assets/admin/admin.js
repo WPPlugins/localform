@@ -2959,54 +2959,120 @@
     // it as well as into the Design tab's preview.
     var $canvas = $("#localform-builder-canvas");
 
-    // Background image picker on the Design tab.
-    var $bgInput = $builder.find("#localform_background_image");
-    var $bgPreview = $builder.find(".localform-design-bg-preview");
-    var $bgRemove = $builder.find(".localform-remove-bg-image");
+    // ---------------------------------------------------------------------
+    // The three pictures a form can carry
+    //
+    // The page behind it, the cover photo across the top of the card, and a
+    // logo of its own in place of the site's. One picker serves all three -
+    // they ask the same question, and the markup PHP prints for them is the
+    // same field three times. What differs is where the chosen picture is
+    // painted while the Design tab is open, which is what `painters` below
+    // holds, keyed by the setting each picker writes.
+    // ---------------------------------------------------------------------
 
-    // Show whatever the hidden input holds: on the canvas, in the preview,
-    // and as the thumbnail beside the picker. The input is the source of
-    // truth, so this serves the picker, the remove button and a form replaced
-    // underneath us.
-    function showBackgroundImage() {
-      var url = $bgInput.val() || "";
+    var painters = {
+      // The background is a property, so it can be nudged straight onto both
+      // the canvas and the rendered form in the frame.
+      background_image: function (url) {
+        [$canvas[0], previewForm()].forEach(function (el) {
+          if (!el) {
+            return;
+          }
 
-      $bgPreview.toggle(!!url).find("img").attr("src", url);
-      $bgRemove.toggle(!!url);
+          el.style.backgroundImage = url ? "url(" + url + ")" : "";
+          el.style.backgroundSize = url ? "cover" : "";
+          el.style.backgroundPosition = url ? "center" : "";
+        });
+      },
 
-      [$canvas[0], previewForm()].forEach(function (el) {
-        if (!el) {
-          return;
-        }
+      // The cover and the logo are elements, not properties. The canvas keeps
+      // both in the page, empty and hidden, so choosing one shows instantly
+      // there; the frame is a rendered document, so it is re-rendered instead
+      // rather than have this file learn to build the markup a second time.
+      cover_image: function (url) {
+        $canvas
+          .find(".localform-canvas-cover")
+          .toggle(!!url)
+          .find("img")
+          .attr("src", url);
+        settleDesignPreview();
+      },
 
-        el.style.backgroundImage = url ? "url(" + url + ")" : "";
-        el.style.backgroundSize = url ? "cover" : "";
-        el.style.backgroundPosition = url ? "center" : "";
+      logo_image: function (url) {
+        var $logo = $canvas.find(".localform-canvas-logo");
+        var src = url || $logo.data("site-logo") || "";
+
+        $logo
+          .toggle(!!src && $builder.find("#localform_show_logo").is(":checked"))
+          .find("img")
+          .attr("src", src);
+        settleDesignPreview();
+      },
+    };
+
+    // Show whatever a picker's hidden input holds: as the thumbnail beside the
+    // picker, and wherever that picture belongs. The input is the source of
+    // truth, so this serves the media frame, the remove button and a form
+    // replaced underneath us alike.
+    function showDesignImage($picker) {
+      var url = $picker.find('input[type="hidden"]').val() || "";
+
+      $picker
+        .find(".localform-design-image-preview")
+        .toggle(!!url)
+        .find("img")
+        .attr("src", url);
+      $picker.find(".localform-remove-image").toggle(!!url);
+
+      var paint = painters[$picker.data("image")];
+      if (paint) {
+        paint(url);
+      }
+    }
+
+    function showDesignImages() {
+      $builder.find(".localform-design-image").each(function () {
+        showDesignImage($(this));
       });
     }
 
-    $builder.find(".localform-select-bg-image").on("click", function (e) {
+    var mediaTitles = {
+      background_image: "select_background",
+      cover_image: "select_cover",
+      logo_image: "select_logo",
+    };
+
+    $builder.on("click", ".localform-select-image", function (e) {
       e.preventDefault();
       if (typeof wp === "undefined" || !wp.media) {
         return;
       }
+
+      var $picker = $(this).closest(".localform-design-image");
       var frame = wp.media({
         title:
-          localform_admin.strings.select_background ||
-          "Select Background Image",
+          localform_admin.strings[mediaTitles[$picker.data("image")]] ||
+          "Select Image",
         multiple: false,
         library: { type: "image" },
       });
+
       frame.on("select", function () {
-        $bgInput.val(frame.state().get("selection").first().toJSON().url);
-        showBackgroundImage();
+        $picker
+          .find('input[type="hidden"]')
+          .val(frame.state().get("selection").first().toJSON().url);
+        showDesignImage($picker);
       });
+
       frame.open();
     });
 
-    $bgRemove.on("click", function () {
-      $bgInput.val("");
-      showBackgroundImage();
+    $builder.on("click", ".localform-remove-image", function (e) {
+      e.preventDefault();
+
+      var $picker = $(this).closest(".localform-design-image");
+      $picker.find('input[type="hidden"]').val("");
+      showDesignImage($picker);
     });
 
     // ---------------------------------------------------------------------
@@ -3093,10 +3159,14 @@
         });
     });
 
-    // Live-preview: show/hide the logo when the toggle changes.
+    // Live-preview: show/hide the logo when the toggle changes. Switching it
+    // on shows nothing when neither this form nor the site has a logo, which
+    // is what the frontend does too.
     $builder.find("#localform_show_logo").on("change", function () {
       var shown = this.checked;
-      $canvas.find(".localform-canvas-logo").toggle(shown);
+      var $logo = $canvas.find(".localform-canvas-logo");
+
+      $logo.toggle(shown && !!$logo.find("img").attr("src"));
 
       var form = previewForm();
       if (form) {
@@ -3610,7 +3680,7 @@
       replaceRegions($fresh);
       syncControls($fresh);
       setStatus($statusInput.val());
-      showBackgroundImage();
+      showDesignImages();
 
       if (changed.length && changed[0][0].scrollIntoView) {
         changed[0][0].scrollIntoView({ block: "center", behavior: "smooth" });

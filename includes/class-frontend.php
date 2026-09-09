@@ -425,9 +425,13 @@ class Frontend {
 		ob_start();
 		?>
 		<div class="localform-wrapper <?php echo esc_attr( $theme_class . $size_class . $layout_class . $custom_class ); ?>" id="localform-<?php echo esc_attr( $form->id ); ?>">
-			<?php if ( ! empty( $style_settings['show_logo'] ) && has_custom_logo() ) : ?>
+			<?php
+			$_logo  = ! empty( $style_settings['show_logo'] ) ? self::logo_html( $style_settings ) : '';
+			$_cover = self::cover_html( $style_settings );
+			?>
+			<?php if ( '' !== $_logo ) : ?>
 				<div class="localform-logo">
-					<?php echo get_custom_logo(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<?php echo $_logo; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built by logo_html(), which escapes its own parts. ?>
 				</div>
 			<?php endif; ?>
 			<?php
@@ -442,9 +446,23 @@ class Frontend {
 			// them round a loop they are at the end of. What the form is about
 			// stays hidden from them either way: they may not see it.
 			$_show_login_button = $_no_access && ! is_user_logged_in();
+			// The cover is content too - a picture of the venue, the line-up,
+			// the room - so a form somebody may not see keeps it back along
+			// with the description and the event facts, and shows its title
+			// and the gate alone.
+			$_notice_cover = $_no_access ? '' : $_cover;
 			if ( empty( $accepting['open'] ) ) :
 				?>
-				<div class="localform-closed-notice<?php echo $_no_access ? ' localform-login-notice' : ''; ?>" role="status">
+				<div class="localform-closed-notice<?php echo $_no_access ? ' localform-login-notice' : ''; ?><?php echo '' !== $_notice_cover ? ' localform-has-cover' : ''; ?>" role="status">
+					<?php
+					/*
+					 * The cover comes with the form wherever the form goes -
+					 * a page saying registration has closed is still this
+					 * form's page, and losing its banner would read as the
+					 * wrong page rather than a closed one.
+					 */
+					echo $_notice_cover; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built by cover_html(), which escapes the URL.
+					?>
 					<?php if ( empty( $form->use_theme_style ) && ! empty( $form->title ) ) : ?>
 						<h1 class="localform-form-title"><?php echo esc_html( $form->title ); ?></h1>
 					<?php endif; ?>
@@ -531,7 +549,8 @@ class Frontend {
 			do_action( 'localform_before_form', $form );
 			?>
 
-			<form class="localform-form" method="post" action="" novalidate data-form-id="<?php echo esc_attr( $form->id ); ?>" data-bot-token="<?php echo Security::is_bot_token_enabled( (int) $form->id ) ? '1' : '0'; ?>">
+			<form class="localform-form<?php echo '' !== $_cover ? ' localform-has-cover' : ''; ?>" method="post" action="" novalidate data-form-id="<?php echo esc_attr( $form->id ); ?>" data-bot-token="<?php echo Security::is_bot_token_enabled( (int) $form->id ) ? '1' : '0'; ?>">
+				<?php echo $_cover; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built by cover_html(), which escapes the URL. ?>
 				<?php if ( empty( $form->use_theme_style ) && ( ! empty( $form->title ) || ! empty( $form->description ) ) ) : ?>
 					<header class="localform-form-header">
 						<?php if ( ! empty( $form->title ) ) : ?>
@@ -631,6 +650,79 @@ class Frontend {
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/**
+	 * The logo above the form.
+	 *
+	 * A form can carry a logo of its own, which is the point: a registration
+	 * page for one festival, one club night or one client is not always the
+	 * site it happens to be hosted on. Nothing chosen means the site's own
+	 * logo, so a site that has set one keeps it on every form without ever
+	 * opening this setting.
+	 *
+	 * Returns '' when there is no logo to show at all - that is what tells the
+	 * caller to leave out the wrapper rather than print an empty band above
+	 * the form.
+	 *
+	 * @param array $style_settings The form's style settings.
+	 */
+	public static function logo_html( array $style_settings ): string {
+		$logo = esc_url_raw( (string) ( $style_settings['logo_image'] ?? '' ) );
+
+		if ( '' !== $logo ) {
+			// Named after the site rather than left blank: it stands in for
+			// the site logo, which core also gives the site name.
+			return sprintf(
+				'<img src="%1$s" alt="%2$s">',
+				esc_url( $logo ),
+				esc_attr( get_bloginfo( 'name' ) )
+			);
+		}
+
+		return has_custom_logo() ? get_custom_logo() : '';
+	}
+
+	/**
+	 * The same logo as a bare URL, for the builder canvas - which draws a
+	 * plain `<img>` rather than core's linked, srcset-carrying markup, and
+	 * has to be able to swap the picture the moment one is chosen.
+	 *
+	 * '' when this form has no logo of its own and the site has none either.
+	 *
+	 * @param array $style_settings The form's style settings.
+	 */
+	public static function logo_url( array $style_settings ): string {
+		$logo = esc_url_raw( (string) ( $style_settings['logo_image'] ?? '' ) );
+
+		if ( '' !== $logo ) {
+			return $logo;
+		}
+
+		$attachment = (int) get_theme_mod( 'custom_logo' );
+		$source     = $attachment ? wp_get_attachment_image_src( $attachment, 'full' ) : false;
+
+		return $source ? (string) $source[0] : '';
+	}
+
+	/**
+	 * The cover photo across the top of the form card, or '' for a form
+	 * without one.
+	 *
+	 * Decorative, so its alt text is empty: whatever the picture says, the
+	 * form says again in its title and its questions, and a screen reader
+	 * announcing the file name of a banner only delays the first question.
+	 *
+	 * @param array $style_settings The form's style settings.
+	 */
+	private static function cover_html( array $style_settings ): string {
+		$cover = esc_url_raw( (string) ( $style_settings['cover_image'] ?? '' ) );
+
+		if ( '' === $cover ) {
+			return '';
+		}
+
+		return '<div class="localform-cover"><img src="' . esc_url( $cover ) . '" alt=""></div>';
 	}
 
 	/**
