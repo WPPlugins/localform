@@ -384,6 +384,10 @@ class Abilities {
 								'type'        => 'number',
 								'description' => __( 'Highest accepted value on a number question, and the high end of a slider.', 'localform' ),
 							],
+							'number_step'      => [
+								'type'        => 'number',
+								'description' => __( 'Accepted values on a number question go up in steps of this size, counted from min_value (or 0). E.g. 500 accepts 500, 1000, 1500. Leave out for any number.', 'localform' ),
+							],
 							'slider_step'      => [
 								'type'        => 'number',
 								'description' => __( 'How far a slider moves at a time. Defaults to 1.', 'localform' ),

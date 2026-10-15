@@ -1128,6 +1128,9 @@ class Frontend {
 				if ( isset( $field['max_value'] ) ) {
 					$range_attrs .= sprintf( ' max="%s"', esc_attr( (string) $field['max_value'] ) );
 				}
+				// Without a step the browser would only accept whole numbers, so
+				// an unstepped question says "any" rather than leaving it out.
+				$range_attrs .= sprintf( ' step="%s"', isset( $field['number_step'] ) ? esc_attr( (string) $field['number_step'] ) : 'any' );
 				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $attrs, $range_attrs and $value_attr are built from esc_attr()'d parts above.
 				printf( '<input type="number" class="localform-input" %s%s %s>', $attrs, $range_attrs, $value_attr );
 				break;

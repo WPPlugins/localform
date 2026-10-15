@@ -1838,6 +1838,7 @@ class Admin {
 				'images'      => [],
 				'min_value'   => '',
 				'max_value'   => '',
+				'number_step' => '',
 				'max_length'  => '',
 				'rating_min'  => 1,
 				'rating_max'  => 5,
@@ -1992,6 +1993,7 @@ class Admin {
 								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][min_value]" value="<?php echo esc_attr( (string) ( $field['min_value'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Min', 'localform' ); ?>" step="any">
 								<span class="localform-range-sep">–</span>
 								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][max_value]" value="<?php echo esc_attr( (string) ( $field['max_value'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Max', 'localform' ); ?>" step="any">
+								<input type="number" name="fields[<?php echo esc_attr( $field['id'] ); ?>][number_step]" value="<?php echo esc_attr( (string) ( $field['number_step'] ?? '' ) ); ?>" min="0" step="any" aria-label="<?php esc_attr_e( 'Step', 'localform' ); ?>" placeholder="<?php esc_attr_e( 'Step', 'localform' ); ?>">
 							</div>
 						</div>
 					<?php endif; ?>
@@ -4531,9 +4533,11 @@ class Admin {
 	}
 
 	public static function save_form(): void {
-		if ( ! current_user_can( Capabilities::MANAGE ) || ! check_admin_referer( 'localform_save_form', 'localform_save_form_nonce' ) ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
 			wp_die( esc_html__( 'Unauthorized.', 'localform' ) );
 		}
+
+		check_admin_referer( 'localform_save_form', 'localform_save_form_nonce' );
 
 		// Sanitize the whole request up front, before any of it is shaped,
 		// stored, or handed to a filter an add-on may have hooked. Every value

@@ -513,6 +513,12 @@ class Submission_Handler {
 					} elseif ( isset( $field['max_value'] ) && $value > (float) $field['max_value'] ) {
 						/* translators: %s: maximum allowed value */
 						$errors[ $name ] = sprintf( __( 'Please enter a value of %s or less.', 'localform' ), $field['max_value'] );
+					} elseif ( ! empty( $field['number_step'] ) && ! self::is_on_step( $value, (float) $field['number_step'], (float) ( $field['min_value'] ?? 0 ) ) ) {
+						$errors[ $name ] = 0.0 === (float) ( $field['min_value'] ?? 0 )
+							/* translators: %s: the step, e.g. 500 */
+							? sprintf( __( 'Please enter a multiple of %s.', 'localform' ), $field['number_step'] )
+							/* translators: 1: the step, e.g. 500, 2: the lowest allowed value it counts up from */
+							: sprintf( __( 'Please enter a value in steps of %1$s, starting from %2$s.', 'localform' ), $field['number_step'], $field['min_value'] );
 					}
 					break;
 
@@ -636,6 +642,23 @@ class Submission_Handler {
 			'errors' => $errors,
 			'data'   => $data,
 		];
+	}
+
+	/**
+	 * Whether a number lands on a question's step.
+	 *
+	 * Counts from the lowest allowed value, the way a browser's own step
+	 * attribute does, so the two never disagree. Compared with a tolerance
+	 * because 0.1-style steps do not divide exactly in floating point.
+	 *
+	 * @param float $value The submitted number.
+	 * @param float $step  The step, greater than zero.
+	 * @param float $base  The value the steps count up from.
+	 */
+	private static function is_on_step( float $value, float $step, float $base ): bool {
+		$steps = ( $value - $base ) / $step;
+
+		return abs( $steps - round( $steps ) ) < 1e-9;
 	}
 
 	/**

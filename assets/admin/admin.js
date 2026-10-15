@@ -266,6 +266,8 @@
     }
 
     function renderRangeField(fieldId) {
+      var step = escapeHtml(localform_admin.strings.number_step || "Step");
+
       return (
         '<div class="localform-field-row localform-field-row--range">' +
         "<label>" +
@@ -283,6 +285,13 @@
         '][max_value]" value="" placeholder="' +
         escapeHtml(localform_admin.strings.max_value || "Max") +
         '" step="any">' +
+        '<input type="number" name="fields[' +
+        fieldId +
+        '][number_step]" value="" min="0" step="any" aria-label="' +
+        step +
+        '" placeholder="' +
+        step +
+        '">' +
         "</div></div>"
       );
     }

@@ -1308,6 +1308,12 @@ class Form {
 				if ( '' !== $max && is_numeric( $max ) ) {
 					$clean['max_value'] = (float) $max;
 				}
+				// Only a positive step means anything: left empty, zero or
+				// negative, the question takes any number as it always has.
+				$step = $field['number_step'] ?? '';
+				if ( '' !== $step && is_numeric( $step ) && (float) $step > 0 ) {
+					$clean['number_step'] = (float) $step;
+				}
 			}
 
 			if ( 'rating' === $type ) {
