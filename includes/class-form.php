@@ -245,6 +245,11 @@ class Form {
 			// that the site-wide label does not say better.
 			'submit_label'      => '' !== trim( (string) ( $data['submit_label'] ?? '' ) ) ? sanitize_text_field( $data['submit_label'] ) : null,
 			'webhook_url'       => ! empty( $data['webhook_url'] ) ? esc_url_raw( $data['webhook_url'] ) : null,
+			// Absent means the form still follows the site-wide address: an
+			// import, a template, a restored backup written before this
+			// existed and an older API caller are none of them asking to stop
+			// delivering.
+			'disable_default_webhook' => isset( $data['disable_default_webhook'] ) ? (int) (bool) $data['disable_default_webhook'] : 0,
 			'save_submissions'  => isset( $data['save_submissions'] ) ? (int) (bool) $data['save_submissions'] : 1,
 			'use_theme_style'   => isset( $data['use_theme_style'] ) ? (int) (bool) $data['use_theme_style'] : 0,
 			'show_event_card'   => isset( $data['show_event_card'] ) ? (int) (bool) $data['show_event_card'] : 1,
@@ -381,6 +386,7 @@ class Form {
 			'success_message'   => $form->success_message,
 			'submit_label'      => $form->submit_label ?? '',
 			'webhook_url'       => $form->webhook_url,
+			'disable_default_webhook' => ! empty( $form->disable_default_webhook ),
 			'save_submissions'  => (bool) $form->save_submissions,
 			'use_theme_style'   => (bool) $form->use_theme_style,
 			'style_settings'    => $form->style_settings,
@@ -597,6 +603,42 @@ class Form {
 		$label = trim( (string) ( $form->submit_label ?? '' ) );
 
 		return '' !== $label ? $label : Settings::get_submit_label();
+	}
+
+	/**
+	 * Whether this form still delivers to the site-wide webhook URL when it
+	 * has none of its own.
+	 *
+	 * The default is yes, which is what every form did before the switch
+	 * existed. A form that turns it off is saying the site-wide address is not
+	 * for it - so it delivers to its own URL if it has one, and nowhere if it
+	 * does not.
+	 *
+	 * @param object|null $form The form record, or null where no form is known.
+	 */
+	public static function uses_default_webhook( ?object $form ): bool {
+		return empty( $form->disable_default_webhook );
+	}
+
+	/**
+	 * Where this form's submissions are delivered, or '' for nowhere.
+	 *
+	 * The one place the two halves of the question are answered together - a
+	 * form's own address, and whether the site-wide one stands in for it. Every
+	 * caller that POSTs on a form's behalf reads it here, so a form that has
+	 * opted out of the default cannot keep receiving deliveries through a
+	 * second copy of the fallback somewhere else.
+	 *
+	 * @param object|null $form The form record, or null where no form is known.
+	 */
+	public static function webhook_url( ?object $form ): string {
+		$own = trim( (string) ( $form->webhook_url ?? '' ) );
+
+		if ( '' !== $own ) {
+			return $own;
+		}
+
+		return self::uses_default_webhook( $form ) ? Settings::get_default_webhook_url() : '';
 	}
 
 	/**

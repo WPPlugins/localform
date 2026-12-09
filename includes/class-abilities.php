@@ -449,6 +449,10 @@ class Abilities {
 				],
 				'redirect_url'        => [ 'type' => 'string' ],
 				'webhook_url'         => [ 'type' => 'string' ],
+				'disable_default_webhook' => [
+					'type'        => 'boolean',
+					'description' => __( 'True stops this form falling back to the default webhook URL under LocalForm > Settings when it has no webhook_url of its own. False (the default) keeps the fallback.', 'localform' ),
+				],
 				'save_submissions'    => [ 'type' => 'boolean' ],
 				'max_submissions'     => [ 'type' => 'integer' ],
 				'registration_opens'  => [

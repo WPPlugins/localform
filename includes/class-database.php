@@ -135,6 +135,7 @@ class Database {
 			success_message text NOT NULL,
 			submit_label varchar(255) DEFAULT NULL,
 			webhook_url varchar(500) DEFAULT NULL,
+			disable_default_webhook tinyint(1) NOT NULL DEFAULT 0,
 			save_submissions tinyint(1) NOT NULL DEFAULT 1,
 			use_theme_style tinyint(1) NOT NULL DEFAULT 0,
 			show_event_card tinyint(1) NOT NULL DEFAULT 1,
@@ -385,6 +386,13 @@ class Database {
 			// under Settings" - what they were all doing already.
 			11 => static function () use ( $forms ): void {
 				self::add_column( $forms, 'submit_label', 'varchar(255) DEFAULT NULL AFTER success_message' );
+			},
+
+			// Whether this form opts out of the site-wide webhook URL. 0 on
+			// every existing form, which is what they were all doing: a form
+			// without an address of its own delivered to the default one.
+			12 => static function () use ( $forms ): void {
+				self::add_column( $forms, 'disable_default_webhook', 'tinyint(1) NOT NULL DEFAULT 0 AFTER webhook_url' );
 			},
 		];
 	}

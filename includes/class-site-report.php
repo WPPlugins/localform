@@ -294,6 +294,9 @@ class Site_Report {
 			'quiz'           => Quiz::is_enabled( $form ),
 			'webhook'        => '' !== (string) ( $form->webhook_url ?? '' ),
 			'webhook_only'   => empty( $form->save_submissions ),
+			// Worth reporting on its own: it is the answer to "the default
+			// webhook is set and this form is not delivering to it".
+			'no_default_webhook' => ! empty( $form->disable_default_webhook ),
 			'notifications'  => ! empty( $form->notifications['admin_enabled'] )
 				|| ! empty( $form->notifications['confirmation_enabled'] ),
 			'redirect'       => '' !== (string) ( $form->redirect_url ?? '' ),
@@ -378,6 +381,7 @@ class Site_Report {
 			'restricted'     => __( 'Restricted access', 'localform' ),
 			'webhook'        => __( 'Webhook URL', 'localform' ),
 			'webhook_only'   => __( 'Webhook-only (responses not stored)', 'localform' ),
+			'no_default_webhook' => __( 'Default webhook switched off', 'localform' ),
 			'notifications'  => __( 'Email notifications', 'localform' ),
 			'redirect'       => __( 'Redirect after submit', 'localform' ),
 			'custom_fields'  => __( 'Custom fields', 'localform' ),

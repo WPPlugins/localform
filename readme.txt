@@ -4,7 +4,7 @@ Tags: contact form, form builder, survey, event registration, quiz
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.11.1
+Stable tag: 2.12.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -303,6 +303,9 @@ The other outbound request it can make is entirely under your control: if you en
 5. Importing forms from Contact Form 7, WPForms or Google Forms.
 
 == Changelog ==
+
+= 2.12.0 =
+* A single form can now opt out of the default webhook. Tick **Do not use the default webhook** in its General panel and the form stops falling back to the site-wide URL under LocalForm > Settings - it still delivers to its own Webhook URL if it has one. The switch only appears once a default URL is set.
 
 = 2.11.1 =
 * Tested with WordPress 7.2.

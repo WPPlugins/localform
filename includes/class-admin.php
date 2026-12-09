@@ -725,6 +725,10 @@ class Admin {
 		$success_message   = $form ? $form->success_message : __( 'Thank you for your registration.', 'localform' );
 		$submit_label      = $form ? (string) ( $form->submit_label ?? '' ) : '';
 		$webhook_url       = $form ? $form->webhook_url : '';
+		// Off on a new form: a site that has set a default webhook means it to
+		// be used, and a form has to say so to step out of that.
+		$disable_default_webhook = $form ? ! Form::uses_default_webhook( $form ) : false;
+		$default_webhook_url     = Settings::get_default_webhook_url();
 		$save_submissions  = $form ? (bool) $form->save_submissions : true;
 		$use_theme_style   = $form ? (bool) $form->use_theme_style : false;
 		$style_settings    = $form ? (array) ( $form->style_settings ?? [] ) : [];
@@ -1404,7 +1408,24 @@ class Admin {
 							<p class="localform-advanced-setting">
 								<label for="localform_webhook_url"><?php esc_html_e( 'Webhook URL', 'localform' ); ?></label>
 								<input type="url" name="webhook_url" id="localform_webhook_url" value="<?php echo esc_attr( $webhook_url ); ?>">
+								<?php if ( '' !== $default_webhook_url && '' === (string) $webhook_url && ! $disable_default_webhook ) : ?>
+									<span class="description"><?php esc_html_e( 'Empty, so this form delivers to the default webhook set under LocalForm - Settings.', 'localform' ); ?></span>
+								<?php endif; ?>
 							</p>
+							<?php
+							// Only worth a switch on a site that has a default
+							// address to opt out of - on any other site it is a
+							// question about nothing.
+							if ( '' !== $default_webhook_url ) :
+								?>
+							<p class="localform-advanced-setting">
+								<label class="localform-toggle" for="localform_disable_default_webhook">
+									<input type="checkbox" class="localform-switch-input" id="localform_disable_default_webhook" name="disable_default_webhook" value="1" <?php checked( $disable_default_webhook ); ?>>
+									<?php esc_html_e( 'Do not use the default webhook', 'localform' ); ?>
+								</label>
+								<span class="description"><?php esc_html_e( 'This form skips the site-wide webhook set under LocalForm - Settings. It still delivers to its own Webhook URL above, if it has one.', 'localform' ); ?></span>
+							</p>
+							<?php endif; ?>
 							<p class="localform-advanced-setting">
 								<label for="localform_redirect_url"><?php esc_html_e( 'Redirect URL', 'localform' ); ?></label>
 								<input type="url" name="redirect_url" id="localform_redirect_url" value="<?php echo esc_attr( $form->redirect_url ?? '' ); ?>">
@@ -3977,7 +3998,7 @@ class Admin {
 					<p>
 						<label for="localform_default_webhook_url"><?php esc_html_e( 'Default Webhook URL', 'localform' ); ?></label>
 						<input type="url" id="localform_default_webhook_url" name="localform_settings[default_webhook_url]" value="<?php echo esc_attr( $settings['default_webhook_url'] ?? '' ); ?>" class="widefat">
-						<span class="description"><?php esc_html_e( 'Used as fallback when a form does not define its own webhook URL.', 'localform' ); ?></span>
+						<span class="description"><?php esc_html_e( 'Used as fallback when a form does not define its own webhook URL. A single form can step out of it with "Do not use the default webhook" in its General panel.', 'localform' ); ?></span>
 					</p>
 					<p>
 						<label for="localform_webhook_secret"><?php esc_html_e( 'Webhook Secret Key', 'localform' ); ?></label>
@@ -4670,6 +4691,16 @@ class Admin {
 			$access_roles = $stored ? Form::access_roles( $stored ) : [];
 		}
 
+		// The opt-out switch is only rendered on a site that has a default
+		// webhook URL to opt out of, so a request that does not carry it is not
+		// a request to start delivering there again - keep the form's own
+		// choice, for the day the default comes back.
+		$disable_default_webhook = ! empty( $post['disable_default_webhook'] );
+		if ( ! $disable_default_webhook && $form_id && '' === Settings::get_default_webhook_url() ) {
+			$stored                  = Form::get( $form_id );
+			$disable_default_webhook = $stored ? ! Form::uses_default_webhook( $stored ) : false;
+		}
+
 		$data = [
 			'title'             => $post['title'] ?? '',
 			'description'       => $post['description'] ?? '',
@@ -4678,6 +4709,7 @@ class Admin {
 			'success_message'   => $post['success_message'] ?? '',
 			'submit_label'      => $post['submit_label'] ?? '',
 			'webhook_url'       => $post['webhook_url'] ?? '',
+			'disable_default_webhook' => $disable_default_webhook,
 			'save_submissions'  => ! empty( $post['save_submissions'] ),
 			'use_theme_style'   => ! empty( $post['use_theme_style'] ),
 			'style_settings'    => isset( $post['style_settings'] ) ? self::sanitize_style_settings( (array) $post['style_settings'] ) : [],

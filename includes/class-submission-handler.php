@@ -74,7 +74,7 @@ class Submission_Handler {
 		}
 
 		$save_submissions = (bool) ( $form->save_submissions ?? 1 );
-		$webhook_url      = ! empty( $form->webhook_url ) ? $form->webhook_url : Settings::get_default_webhook_url();
+		$webhook_url      = Form::webhook_url( $form );
 
 		if ( ! $save_submissions && ! $webhook_url ) {
 			wp_send_json_error( [ 'message' => __( 'This form is not configured to save submissions or send a webhook.', 'localform' ) ], 500 );

@@ -125,7 +125,7 @@ class Settings {
 		$settings = self::get_settings();
 		?>
 		<input type="url" id="localform_default_webhook_url" name="localform_settings[default_webhook_url]" value="<?php echo esc_attr( $settings['default_webhook_url'] ?? '' ); ?>" class="regular-text">
-		<p class="description"><?php esc_html_e( 'Used as fallback when a form does not define its own webhook URL.', 'localform' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Used as fallback when a form does not define its own webhook URL. A single form can step out of it with "Do not use the default webhook" in its General panel.', 'localform' ); ?></p>
 		<?php
 	}
 
