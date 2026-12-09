@@ -495,8 +495,17 @@
           stepEls[currentStepIdx].classList.add("is-active");
           updateProgress();
           var wrapper = form.closest(".localform-wrapper");
-          if (wrapper)
-            wrapper.scrollIntoView({ behavior: "smooth", block: "start" });
+          if (wrapper) {
+            // Gliding the page is motion like any other: jump instead for a
+            // visitor who has asked their system to reduce it.
+            var reduceMotion =
+              window.matchMedia &&
+              window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            wrapper.scrollIntoView({
+              behavior: reduceMotion ? "auto" : "smooth",
+              block: "start",
+            });
+          }
         };
 
         stepEls.forEach(function (stepEl, stepIdx) {

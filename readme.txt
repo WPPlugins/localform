@@ -2,9 +2,9 @@
 Contributors: thexerox
 Tags: contact form, form builder, survey, event registration, quiz
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.11.0
+Stable tag: 2.11.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -303,6 +303,10 @@ The other outbound request it can make is entirely under your control: if you en
 5. Importing forms from Contact Form 7, WPForms or Google Forms.
 
 == Changelog ==
+
+= 2.11.1 =
+* Tested with WordPress 7.2.
+* Fixed: on WordPress 7.2, an AI assistant or MCP client could not create or edit a form holding a Likert, grid, checkbox grid, ranking or allocation question. WordPress 7.2 checks what goes into and comes out of the form abilities against their description, and that description said a question's statements were plain text while the form hands them back with their ids. It now allows both, so an assistant can read such a form, change it and save it again - and a statement it rewords keeps its id, and the answers already collected against it.
 
 = 2.11.0 =
 * Number questions can take a step. Set it to 500 and the question accepts 500, 1,000, 1,500 and so on, and turns anything else away with a message saying which amounts are allowed - counted from the minimum when you set one. Leave it empty and the question takes any number, as before.

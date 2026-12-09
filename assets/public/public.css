@@ -1204,3 +1204,18 @@
   opacity: 1;
   font-weight: 600;
 }
+
+/* A visitor who asked their system for less motion gets none from the form:
+   the colour fades, the progress bar's slide and (in public.js) the smooth
+   scroll between steps. Scoped to the plugin's own styling - a form using the
+   theme's template leaves the theme's choices alone. */
+@media (prefers-reduced-motion: reduce) {
+  .localform-wrapper:not(.localform-use-theme) *,
+  .localform-wrapper:not(.localform-use-theme) *::before,
+  .localform-wrapper:not(.localform-use-theme) *::after,
+  .localform-progress-bar,
+  .localform-login-action .localform-button {
+    transition: none !important;
+    animation: none !important;
+  }
+}

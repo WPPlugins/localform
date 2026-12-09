@@ -353,7 +353,28 @@ class Abilities {
 							'matrix_rows'   => [
 								'type'        => 'array',
 								'description' => __( 'Statements for a likert, grid, checkbox_grid, ranking or allocation question, one per row, up to 20. Plain strings, or objects with `id` and `label` - keep an existing id to reword a statement without losing the answers already collected. A grid takes its columns from `options`, a likert from its scale, a ranking from how many statements there are, and an allocation has none.', 'localform' ),
-								'items'       => [ 'type' => 'string' ],
+								// Both shapes, because both are real: a caller may
+								// write plain strings, and get_form hands back the
+								// stored {id, label} records. Declaring only strings
+								// made WordPress 7.2's execute() path - which
+								// validates input and output against this schema
+								// before the callbacks run - reject every matrix
+								// question with ability_invalid_input/output.
+								'items'       => [
+									'anyOf' => [
+										[ 'type' => 'string' ],
+										[
+											'type'       => 'object',
+											'properties' => [
+												'id'    => [
+													'type'        => 'string',
+													'description' => __( 'Stable row identifier. Omit on a new statement and one is generated.', 'localform' ),
+												],
+												'label' => [ 'type' => 'string' ],
+											],
+										],
+									],
+								],
 							],
 							'likert_scale'  => [
 								'type'        => 'string',

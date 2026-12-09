@@ -943,7 +943,7 @@
       }
 
       function applyFilter(query) {
-        var needle = $.trim(query || "").toLowerCase();
+        var needle = (query || "").trim().toLowerCase();
         visible = [];
         options.forEach(function (option) {
           var hit = needle === "" || option.haystack.indexOf(needle) !== -1;
@@ -1710,7 +1710,7 @@
       var typed = $matrix
         .find('.localform-matrix-row input[type="text"]')
         .filter(function () {
-          return $.trim($(this).val()) !== "";
+          return ($(this).val() || "").trim() !== "";
         }).length;
 
       $matrix.toggleClass("has-no-statements", typed === 0);
@@ -2308,7 +2308,7 @@
               '.localform-custom-field-row input[name="custom_fields[key][]"]',
             )
             .filter(function () {
-              return $.trim(this.value) !== "";
+              return this.value.trim() !== "";
             }).length;
 
           if (!filled) {
@@ -2433,7 +2433,7 @@
         // does - and still works, because a label reaches its input by `for`
         // wherever the input has got to.
         var $label = $master.closest("label");
-        var labelText = $.trim($label.text());
+        var labelText = $label.text().trim();
         if (labelText) {
           $master.attr("aria-label", labelText);
         }
@@ -2703,7 +2703,7 @@
       );
 
       $filterInput.on("input search", function () {
-        var query = $.trim(this.value).toLowerCase();
+        var query = this.value.trim().toLowerCase();
         var hits = 0;
 
         $inner.children(".localform-settings-card").each(function () {

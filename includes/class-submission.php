@@ -232,11 +232,63 @@ class Submission {
 
 		$search = trim( (string) $args['search'] );
 		if ( '' !== $search && ! self::search_needs_scan() ) {
-			$sql     .= ' AND data LIKE %s';
-			$params[] = '%' . $wpdb->esc_like( $search ) . '%';
+			[ $like, $like_params ] = self::like_clause( $search );
+
+			$sql   .= ' AND ' . $like;
+			$params = array_merge( $params, $like_params );
 		}
 
 		return [ $sql, $params ];
+	}
+
+	/**
+	 * A search term as the `data` column spells it.
+	 *
+	 * The column holds JSON, and JSON does not store what was typed: `José`
+	 * is in there as `Jos\u00e9`, `https://` as `https:\/\/` and a double
+	 * quote as `\"`. Matching the raw term against that finds nothing for a
+	 * name with an accent, any URL and any date written with slashes - so the
+	 * term is put through the same encoder the answers went through.
+	 *
+	 * @param string $term Search term as typed.
+	 */
+	private static function stored_term( string $term ): string {
+		$json = wp_json_encode( $term );
+
+		return ( is_string( $json ) && strlen( $json ) >= 2 ) ? substr( $json, 1, -1 ) : $term;
+	}
+
+	/**
+	 * The `data LIKE` condition for a search term, and its values.
+	 *
+	 * MySQL folds case for the letters it can see, which stops at the escape:
+	 * `\u00e9` and `\u00c9` are different strings to it, so `josé` would not
+	 * find `JOSÉ`. A term with anything outside ASCII is therefore also tried
+	 * in lower, upper and title case. A plain ASCII term needs none of that
+	 * and gets the single condition it always had.
+	 *
+	 * @param string $term Search term, already known to be non-empty.
+	 * @return array{0:string,1:array} Parenthesised SQL fragment and its values.
+	 */
+	private static function like_clause( string $term ): array {
+		global $wpdb;
+
+		$variants = [ $term ];
+
+		if ( function_exists( 'mb_strtolower' ) && preg_match( '/[^\x00-\x7F]/', $term ) ) {
+			$variants[] = mb_strtolower( $term, 'UTF-8' );
+			$variants[] = mb_strtoupper( $term, 'UTF-8' );
+			$variants[] = mb_convert_case( $term, MB_CASE_TITLE, 'UTF-8' );
+		}
+
+		$stored = array_values( array_unique( array_map( [ self::class, 'stored_term' ], $variants ) ) );
+		$params = [];
+
+		foreach ( $stored as $variant ) {
+			$params[] = '%' . $wpdb->esc_like( $variant ) . '%';
+		}
+
+		return [ '( ' . implode( ' OR ', array_fill( 0, count( $params ), 'data LIKE %s' ) ) . ' )', $params ];
 	}
 
 	/**
@@ -270,14 +322,26 @@ class Submission {
 	/**
 	 * Whether a decoded response matches a search term.
 	 *
-	 * Matched against the same JSON shape `data LIKE` would have seen, so a
-	 * term behaves the same way whether the column was encrypted or not.
+	 * Matched against the answers as JSON, as `data LIKE` does, so a term
+	 * spans every answer and behaves the same way whether the column was
+	 * encrypted or not. Here the JSON is written without the unicode and
+	 * slash escapes, and the term is given the escapes that remain (a quote,
+	 * a backslash), so an accented name or a URL is found as typed.
 	 *
 	 * @param array  $data Decoded answers.
 	 * @param string $term Search term, already known to be non-empty.
 	 */
 	private static function row_matches( array $data, string $term ): bool {
-		return false !== stripos( (string) wp_json_encode( $data ), $term );
+		$flags    = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+		$haystack = (string) wp_json_encode( $data, $flags );
+		$needle   = wp_json_encode( $term, $flags );
+		$needle   = ( is_string( $needle ) && strlen( $needle ) >= 2 ) ? substr( $needle, 1, -1 ) : $term;
+
+		if ( function_exists( 'mb_stripos' ) ) {
+			return false !== mb_stripos( $haystack, $needle, 0, 'UTF-8' );
+		}
+
+		return false !== stripos( $haystack, $needle );
 	}
 
 	/**
@@ -595,8 +659,7 @@ class Submission {
 			return self::scan_all_forms( $term, $limit, $offset, $user_id );
 		}
 
-		$where  = 'data LIKE %s';
-		$params = [ '%' . $wpdb->esc_like( $term ) . '%' ];
+		[ $where, $params ] = self::like_clause( $term );
 
 		if ( $user_id > 0 ) {
 			$where   .= ' OR user_id = %d';
